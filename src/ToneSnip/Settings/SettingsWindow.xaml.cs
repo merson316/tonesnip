@@ -11,12 +11,10 @@ using Shell = ToneSnip.Windows.Shell;
 using SettingsCard = CommunityToolkit.WinUI.Controls.SettingsCard;
 using SettingsExpander = CommunityToolkit.WinUI.Controls.SettingsExpander;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Graphics;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 
@@ -65,22 +63,19 @@ public partial class SettingsWindow : Window
         _ui = DispatcherQueue;
 
         Theme.Backdrop.Apply(this, RootGrid);
-        ResizeToDefault();
-        ClampMinSize();
-        Theme.ThemeManager.ApplyTitleBarTheme(AppWindow);
-        Theme.ThemeManager.Changed += OnThemeChanged;
+        // 1180 x 760 fits the 860 x 360 tonemap preview.
+        WindowSizing.Apply(this, size: (1180, 760), minimum: (900, 600));
         this.WhenClosed(() =>
         {
             _closed = true;
             App.Current.FlushSettings();   // the last change may still be waiting on the save debounce
-            Theme.ThemeManager.Changed -= OnThemeChanged;
             // Unloaded is unreliable on Close(); an armed recorder left behind would swallow every key system-wide.
             HotkeyBox.DisarmAll();
             _previewBitmap = null;
             _ = Task.Run(App.Current.PackPreviewFrame);   // the preview's frame is not needed again until Settings reopens
         });
 
-        Theme.ThemeManager.Attach(this);
+        Theme.ThemeManager.Attach(this, titleBar: true);
         Nav.SelectedItem = Nav.MenuItems[0];
         SelectPage(GeneralPage);
         Controls.AppIcon.SetWindowIcon(this);
@@ -89,39 +84,6 @@ public partial class SettingsWindow : Window
         _loading = false;
         ReconcileAutostart();
     }
-
-    /// <summary>1180 × 760 DIPs, which fits the 860 × 360 tonemap preview.</summary>
-    private void ResizeToDefault()
-    {
-        double scale = Native.Scale(_hwnd);
-        AppWindow.Resize(new SizeInt32((int)(1180 * scale), (int)(760 * scale)));
-    }
-
-    /// <summary>
-    /// Keeps the window at least 900 × 600 DIPs. PreferredMinimum* is in physical pixels and does not follow a DPI
-    /// change (microsoft/microsoft-ui-xaml#10452), so it is reapplied whenever the window moves or resizes.
-    /// </summary>
-    private void ClampMinSize()
-    {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        void Apply()
-        {
-            double scale = Native.Scale(_hwnd);
-            int minW = (int)(900 * scale), minH = (int)(600 * scale);
-            if (presenter.PreferredMinimumWidth != minW) presenter.PreferredMinimumWidth = minW;
-            if (presenter.PreferredMinimumHeight != minH) presenter.PreferredMinimumHeight = minH;
-        }
-        Apply();
-        AppWindow.Changed += (sender, e) =>
-        {
-            if ((!e.DidSizeChange && !e.DidPositionChange) || presenter.State == OverlappedPresenterState.Minimized) return;
-            Apply();
-        };
-    }
-
-    /// <summary>ThemeManager.Changed can arrive on any thread, so this marshals to the UI thread and ignores a closed
-    /// window.</summary>
-    private void OnThemeChanged() => _ui.TryEnqueue(() => { if (!_closed) Theme.ThemeManager.ApplyTitleBarTheme(AppWindow); });
 
     /// <summary>The first HDR output: the one the preview line and the Advanced placeholders describe.</summary>
     private static OutputInfo? HdrOutput() => App.Current.KnownOutputs.FirstOrDefault(o => o.Hdr);

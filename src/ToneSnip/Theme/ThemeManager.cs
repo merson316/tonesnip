@@ -73,21 +73,31 @@ public static class ThemeManager
         try { AnimationsEnabled = SystemSettings.AnimationsEnabled; } catch { }
     }
 
-    /// <summary>Follows the setting on a window's content root for as long as the window is open.</summary>
-    public static void Attach(Window w)
+    /// <summary>Follows the setting on a window's content root for as long as the window is open, and with
+    /// <paramref name="titleBar"/> on its system title bar too (<see cref="ApplyTitleBarTheme"/>).</summary>
+    public static void Attach(Window w, bool titleBar = false)
     {
         if (Root(w) is not { } root) return;
-        Action off = Follow(root);
+        bool closed = false;
+        Action? alsoApply = null;
+        if (titleBar)
+        {
+            Microsoft.UI.Windowing.AppWindow appWindow = w.AppWindow;
+            // A change queued before the close can run after it; the closed window's caption is left alone.
+            alsoApply = () => { if (!closed) ApplyTitleBarTheme(appWindow); };
+        }
+        Action off = Follow(root, alsoApply);
         // Unloaded is unreliable on Close(); without this, short-lived windows would leak their roots into Changed.
-        w.WhenClosed(off);
+        w.WhenClosed(() => { closed = true; off(); });
     }
 
-    /// <summary>Applies the setting now and on every change. Returns the unsubscribe, which Unloaded also calls; a
-    /// second removal is a no-op.</summary>
-    private static Action Follow(FrameworkElement root)
+    /// <summary>Applies the setting now and on every change, on the root's thread (<see cref="Changed"/> can arrive on
+    /// any). Returns the unsubscribe, which Unloaded also calls; a second removal is a no-op.</summary>
+    private static Action Follow(FrameworkElement root, Action? alsoApply)
     {
         ApplyTo(root);
-        void OnChanged() => root.DispatcherQueue.TryEnqueue(() => ApplyTo(root));
+        alsoApply?.Invoke();
+        void OnChanged() => root.DispatcherQueue.TryEnqueue(() => { ApplyTo(root); alsoApply?.Invoke(); });
         Changed += OnChanged;
         void Off() => Changed -= OnChanged;
         root.Unloaded += (_, _) => Off();
@@ -97,8 +107,8 @@ public static class ThemeManager
     private static FrameworkElement? Root(Window w) => w.Content as FrameworkElement;
 
     /// <summary>Draws the system title bar in the app's theme rather than the desktop's; a contrast theme keeps the
-    /// system caption. Call again from <see cref="Changed"/>, on the window's thread.</summary>
-    public static void ApplyTitleBarTheme(Microsoft.UI.Windowing.AppWindow window)
+    /// system caption. <see cref="Attach"/> with its title-bar option keeps it applied.</summary>
+    private static void ApplyTitleBarTheme(Microsoft.UI.Windowing.AppWindow window)
     {
         try
         {

@@ -14,7 +14,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Windows.Graphics;
 using Windows.UI;
 
 namespace ToneSnip.App.Viewer;
@@ -37,8 +36,6 @@ public sealed partial class ViewerWindow : Window
     private (int W, int H) _viewSize;
     /// <summary>Exposure the file on disk was written with; the "edited" dot compares against it.</summary>
     private float _savedExposure;
-    /// <summary>The window's dispatcher, read once on the UI thread for handlers raised elsewhere.</summary>
-    private readonly Microsoft.UI.Dispatching.DispatcherQueue _ui;
     /// <summary>Last style picked in the tool row, written once on close: every palette click would otherwise rewrite
     /// settings.json, re-apply the theme and re-register the hotkeys.</summary>
     private Core.Annotate.Style? _styleToSave;
@@ -53,13 +50,9 @@ public sealed partial class ViewerWindow : Window
     /// <summary>Clips the tool row to its current height so the bar never paints outside it while the height animates.
     /// Updated from the row's SizeChanged.</summary>
     private readonly RectangleGeometry _toolRowClip = new();
-    /// <summary>The minimum-size clamp, kept so it can be detached when the window goes.</summary>
-    private global::Windows.Foundation.TypedEventHandler<AppWindow, AppWindowChangedEventArgs>? _onAppWindowChanged;
-    private bool _clamping;
 
     public ViewerWindow(CaptureResult result, bool annotate = false)
     {
-        _ui = DispatcherQueue;
         _result = result;
         _savedExposure = result.Exposure;
         App.EnsureResources();
@@ -67,11 +60,8 @@ public sealed partial class ViewerWindow : Window
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
         Backdrop.Apply(this, RootGrid);   // Mica, or a solid root where Windows has none
-        ResizeToDefault();
-        ClampMinSize();
-        ThemeManager.ApplyTitleBarTheme(AppWindow);
-        ThemeManager.Changed += OnThemeChanged;
-        ThemeManager.Attach(this);
+        WindowSizing.Apply(this, size: (1100, 750), minimum: (520, 360));
+        ThemeManager.Attach(this, titleBar: true);
         // Read once on purpose: an "accent" stroke is baked into the saved image, so a live value would repaint strokes
         // the user already drew whenever the desktop accent or theme changed.
         _accent = ThemeManager.AccentArgb;
@@ -133,37 +123,6 @@ public sealed partial class ViewerWindow : Window
     }
 
     // ----- window chrome -----
-
-    /// <summary>1100×750 at the monitor's own scale.</summary>
-    private void ResizeToDefault()
-    {
-        double scale = Native.Scale(_hwnd);
-        AppWindow.Resize(new SizeInt32((int)(1100 * scale), (int)(750 * scale)));
-    }
-
-    /// <summary>OverlappedPresenter has no minimum-size property, so a drag below 520×360 is resized straight back up.</summary>
-    private void ClampMinSize()
-    {
-        _onAppWindowChanged = OnAppWindowChanged;
-        AppWindow.Changed += _onAppWindowChanged;
-    }
-
-    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs e)
-    {
-        // Resize below raises Changed again; without the guard the clamp re-enters itself on every drag frame.
-        if (!e.DidSizeChange || _clamping) return;
-        double scale = Native.Scale(_hwnd);
-        int minW = (int)(520 * scale), minH = (int)(360 * scale);
-        SizeInt32 size = sender.Size;
-        if (size.Width >= minW && size.Height >= minH) return;
-        _clamping = true;
-        try { sender.Resize(new SizeInt32(Math.Max(size.Width, minW), Math.Max(size.Height, minH))); }
-        finally { _clamping = false; }
-    }
-
-    /// <summary>ThemeManager.Changed may be raised on a pool thread, so the update is queued to the UI thread and skipped
-    /// after the close.</summary>
-    private void OnThemeChanged() => _ui.TryEnqueue(() => { if (!_closed) ThemeManager.ApplyTitleBarTheme(AppWindow); });
 
     /// <summary>"‹file› — ToneSnip" once the snip has a file name, shown in the title bar, taskbar and Alt+Tab.</summary>
     private void UpdateTitle()
@@ -659,7 +618,6 @@ public sealed partial class ViewerWindow : Window
         try
         {
             _closed = true;
-            ThemeManager.Changed -= OnThemeChanged;
             AppWindow.Closing -= OnAppWindowClosing;
             if (_rootHooked && RootGrid.XamlRoot is { } root) { root.Changed -= OnXamlRootChanged; _rootHooked = false; }
             _toolRowAnim?.Stop(); _toolRowAnim = null;
@@ -671,7 +629,6 @@ public sealed partial class ViewerWindow : Window
             Surface.TextAreaSelected -= OnTextAreaSelected;
             Surface.PickerPointer -= ShowLoupe;
             ReleaseLoupe();
-            if (_onAppWindowChanged != null) { AppWindow.Changed -= _onAppWindowChanged; _onAppWindowChanged = null; }
             // Every step is fenced: if one throws, the result must still be compacted or the whole snip stays in memory.
             // Compact drops the float crops and the decoded image the exposure loop tonemaps into; join the loop first.
             Surface.Shutdown();
