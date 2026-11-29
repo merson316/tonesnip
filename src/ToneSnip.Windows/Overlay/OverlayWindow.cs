@@ -176,7 +176,7 @@ public sealed class OverlayWindow : IDisposable
         // The back buffer is built first; the chrome's regions below still repaint as usual, since the first build
         // repaints only what the document changed.
         if (_host.HasDocument && !_backValid) RenderDirty(IntRect.Empty);
-        IntRect sel = _host.Selection.IsEmpty ? _host.Hover : _host.Selection;
+        IntRect sel = _host.Shown;
         bool hasSelection = !sel.IsEmpty;
         // While annotating the whole-monitor dim depends on whether anything is selected, so that transition repaints all.
         if (_host.Annotating && hasSelection != _lastHadSelection) { _lastHadSelection = hasSelection; RenderFull(); return; }
@@ -191,7 +191,7 @@ public sealed class OverlayWindow : IDisposable
     /// <summary>Repaints the whole monitor (mode or annotate-state changes).</summary>
     public void RenderFull()
     {
-        IntRect sel = _host.Selection.IsEmpty ? _host.Hover : _host.Selection;
+        IntRect sel = _host.Shown;
         _lastRegionCount = DynamicRegions(sel, _lastRegions);
         _lastHadSelection = !sel.IsEmpty;
         if (_disposed || Hwnd == IntPtr.Zero) return;
@@ -260,7 +260,7 @@ public sealed class OverlayWindow : IDisposable
         // RenderShapes may grow the painted area beyond `local` to cover a redaction it touches; the zebra must cover
         // the same grown area or it would leave stale stripes (or miss new ones) at the edge of that growth.
         IntRect painted = _host.RenderShapes(_frame, _bounds, _back!, local);
-        _host.Zebra?.Invoke(_back!, _bounds, painted);
+        _host.Zebra(_back!, _bounds, painted);
         _backValid = true;
         _screenIsFrame = false;
         if (changed is IntRect area)
@@ -383,7 +383,7 @@ public sealed class OverlayWindow : IDisposable
         bool annotating = _host.Annotating && _host.HasDocument;
         Gdi.CopyRows(Source, bits, w, clip);
 
-        IntRect sel = _host.Selection.IsEmpty ? _host.Hover : _host.Selection;
+        IntRect sel = _host.Shown;
         IntRect hit = sel.Intersect(_bounds).Offset(-_bounds.Left, -_bounds.Top);
         if (hit.IsEmpty)
         {

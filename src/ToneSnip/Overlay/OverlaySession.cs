@@ -55,7 +55,6 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     private OverlayWindow? _focus;
     private (int X, int Y)? _dragStart;
     private readonly List<(int X, int Y)> _path = new();
-    private EditSession? _edit;
     private bool _annotating;
     private bool _drawTool = true;              // false after a capture mode was picked while annotating
     private bool _finishing;
@@ -67,7 +66,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     private IReadOnlyList<(int X, int Y)>? _pendingPath;
 
     public SnipSettings Settings => settings;
-    public EditSession? Edit => _edit;
+    public EditSession? Edit { get; private set; }
     /// <summary>
     /// The desktop accent when the session started, deliberately not live. It is a colour in the annotation document:
     /// tracking a theme or accent change would repaint strokes the user already drew. Chrome follows the theme; content
@@ -97,13 +96,12 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// <summary>True in the "annotate" flow once a selection exists: the bar shows Done and Enter saves.</summary>
     public bool ShowDone => _annotating && !_pendingSelection.IsEmpty;
     /// <summary>True while a drawing tool owns the mouse; selection modes take over when the user picks one.</summary>
-    public bool DrawingActive => _annotating && _edit != null && _drawTool;
-    public bool HasDocument => _edit != null;
-    public IntRect? DocumentCovers => _edit is { } edit ? edit.Doc.Covers() : IntRect.Empty;
+    public bool DrawingActive => _annotating && Edit != null && _drawTool;
+    public bool HasDocument => Edit != null;
+    public IntRect? DocumentCovers => Edit is { } edit ? edit.Doc.Covers() : IntRect.Empty;
     /// <summary>The colour picker is armed (C, or the toolbar's picker): the loupe follows the cursor and the next click,
     /// C, Space or Enter copies the colour under it.</summary>
-    public bool Picking => _picking;
-    private bool _picking;
+    public bool Picking { get; private set; }
     /// <summary>The button went down on a pick, so its button-up belongs to nothing.</summary>
     private bool _pickClick;
     /// <summary>Raised on the first overlay window's first paint, for timing.</summary>
@@ -114,7 +112,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// Empty once the session has finished.</summary>
     internal IReadOnlyList<OverlayWindow> WindowsForHarness => _windows;
     /// <summary>Drag benchmark: the annotation session, once annotating has begun.</summary>
-    internal EditSession? EditForHarness => _edit;
+    internal EditSession? EditForHarness => Edit;
     /// <summary>Drag benchmark: called whenever a window paints the chrome, which it does once per WM_PAINT while
     /// annotating.</summary>
     internal static Action? HarnessChromePainted;
@@ -132,13 +130,13 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             {
                 _drawTool = true;
                 _dragStart = null; _path.Clear();
-                if (_edit == null)
+                if (Edit == null)
                 {
                     var doc = new AnnotationDoc { Current = settings.Annotate.ToStyle(Accent), Private = settings.Annotate.PrivacyMode };
-                    _edit = new EditSession(doc) { Tool = Tool.Pen };
-                    _edit.Changed += dirty => { foreach (OverlayWindow w in _windows) w.RenderDirty(dirty); };
-                    _edit.TextRequested += () => _ = AskText();
-                    _edit.LensArea = LensArea;
+                    Edit = new EditSession(doc) { Tool = Tool.Pen };
+                    Edit.Changed += dirty => { foreach (OverlayWindow w in _windows) w.RenderDirty(dirty); };
+                    Edit.TextRequested += () => _ = AskText();
+                    Edit.LensArea = LensArea;
                 }
             }
             ToolbarChanged?.Invoke();
@@ -170,6 +168,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// <summary>Current rectangle (drag in progress, pending nudge, hovered window/monitor).</summary>
     public IntRect Selection { get; private set; } = IntRect.Empty;
     public IntRect Hover { get; private set; } = IntRect.Empty;
+    public IntRect Shown => Selection.IsEmpty ? Hover : Selection;
     /// <summary>The lasso being drawn: from the keyboard (its corners and the live end at the pointer) or by a drag.</summary>
     public IReadOnlyList<(int X, int Y)> Path => _lasso.Active ? _lasso.Path : _path;
     public (int X, int Y) Cursor { get; private set; }
@@ -243,7 +242,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     public void RenderAllFull() { foreach (OverlayWindow w in _windows) { w.SetCursor(WantedCursor); w.RenderFull(); } }
 
     /// <summary>Dragging a shape around with the select tool is a pointing job, not an aiming one.</summary>
-    private OverlayCursor WantedCursor => !_picking && DrawingActive && _edit?.Tool == Tool.Select ? OverlayCursor.Arrow : OverlayCursor.Cross;
+    private OverlayCursor WantedCursor => !Picking && DrawingActive && Edit?.Tool == Tool.Select ? OverlayCursor.Arrow : OverlayCursor.Cross;
 
     /// <summary>A tool button or tool key was used: drawing takes the mouse back from the capture modes.</summary>
     public void UseDrawTool()
@@ -256,7 +255,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     }
 
     /// <summary>Routing left the drawing tools mid-stroke: drop it, or the next move and release would commit a phantom shape.</summary>
-    private void CancelEditDrag() { if (_edit is { } e && (e.Busy || e.InProgress != null)) e.CancelDrag(); }
+    private void CancelEditDrag() { if (Edit is { } e && (e.Busy || e.InProgress != null)) e.CancelDrag(); }
 
     private bool _exposurePreviewed;
     private ExposurePreview? _exposure;
@@ -282,7 +281,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         });
         log.Debug($"exposure: pass at {e:F2} in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1} ms");
         if (_finishing) return false;
-        if (_edit != null) Annotate.ShapeRenderer.InvalidateRedactions(_edit.Doc);   // the base frames changed under the cached tiles
+        if (Edit != null) Annotate.ShapeRenderer.InvalidateRedactions(Edit.Doc);   // the base frames changed under the cached tiles
         foreach (OverlayWindow w in _windows) { w.InvalidateBack(); w.RenderDirty(IntRect.Empty); }
         return true;
     }
@@ -321,41 +320,32 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     // ----- IOverlayHost -----
 
     /// <summary>The frozen frame plus the annotation document, for one monitor's back buffer.</summary>
-    private Func<BgraImage, IntRect, BgraImage, IntRect?, IntRect>? _renderShapes;
-    public Func<BgraImage, IntRect, BgraImage, IntRect?, IntRect> RenderShapes => _renderShapes ??= RenderShapesCore;
-
-    private IntRect RenderShapesCore(BgraImage baseImg, IntRect monitor, BgraImage target, IntRect? dirty)
-        => _edit is { } edit
+    public IntRect RenderShapes(BgraImage baseImg, IntRect monitor, BgraImage target, IntRect? dirty)
+        => Edit is { } edit
             ? Annotate.ShapeRenderer.Render(edit.Doc, baseImg, monitor, target, dirty, Accent, Annotate.ShapeRenderer.DragGhostId(edit), live: edit.InProgress)
             : IntRect.Empty;
-
-    private Action<IntPtr, IntRect>? _drawChrome;
-    public Action<IntPtr, IntRect> DrawChrome => _drawChrome ??= DrawChromeCore;
 
     /// <summary>
     /// Draws the in-progress shape, selection handles and crop marquee onto the overlay's device context. The renderer
     /// wraps the HDC in GDI+ graphics, so chrome and baked shapes share one code path while the windows stay plain GDI.
     /// </summary>
-    private void DrawChromeCore(IntPtr hdc, IntRect monitor)
+    public void DrawChrome(IntPtr hdc, IntRect monitor)
     {
-        if (_edit is not { } edit) return;
+        if (Edit is not { } edit) return;
         Annotate.ShapeRenderer.Chrome(edit, monitor, hdc, Accent);
 #if TONESNIP_HARNESS
         HarnessChromePainted?.Invoke();
 #endif
     }
 
-    private Action<BgraImage, IntRect, IntRect>? _zebra;
-    public Action<BgraImage, IntRect, IntRect> Zebra => _zebra ??= ZebraCore;
-
     /// <summary>
     /// Paints the zebra from the monitor's cached mask. A mask for another white or exposure is rebuilt off the UI
     /// thread (<see cref="RebuildZebra"/>) while the old one stays up: building it waits for the device, behind an
     /// exposure pass, and allocates a monitor-sized buffer, so doing it here stalled every exposure step.
     /// </summary>
-    private void ZebraCore(BgraImage back, IntRect monitor, IntRect painted)
+    public void Zebra(BgraImage back, IntRect monitor, IntRect painted)
     {
-        if (_edit is not { } edit || !edit.Doc.Zebra || _zebraFailed) return;
+        if (Edit is not { } edit || !edit.Doc.Zebra || _zebraFailed) return;
         if (!_byMonitor.TryGetValue(monitor, out CapturedOutput? o) || o.ReadableHdr is not { } frame) return;
         float white = settings.SdrWhiteFor(o.Info) / Core.Color.Transfer.NitsPerUnit, exposure = settings.Exposure * edit.Doc.Exposure;
         bool have = _zebraMasks.TryGetValue(monitor, out var cached);
@@ -414,7 +404,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     {
         if (!monitor.Contains(Cursor.X, Cursor.Y)) return null;
         // Asked by every window on every mouse move, so cached until something it reads changes.
-        var key = (Cursor.X, Cursor.Y, Selection, Hover, settings.ShowNitsReadout, _pillNote, _picking);
+        var key = (Cursor.X, Cursor.Y, Selection, Hover, settings.ShowNitsReadout, _pillNote, Picking);
         if (_pillKey == key) return _pillText;
         _pillKey = key;
         return _pillText = BuildPillText();
@@ -424,14 +414,14 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     {
         if (_pillNote != null) return _pillNote;   // a confirmation stands in for the readout while it lasts
         // The picker's loupe reads the colour it would copy, whatever the frame.
-        if (_picking) return PixelUnderCursor() is { } p ? Core.Extract.ColorText.Loupe(p.Argb, settings.ColorFormat, p.Nits, settings.PreciseNits) : null;
+        if (Picking) return PixelUnderCursor() is { } p ? Core.Extract.ColorText.Loupe(p.Argb, settings.ColorFormat, p.Nits, settings.PreciseNits) : null;
         string? nits = NitsText();
         switch (FrameStyle)
         {
             case FrameStyle.Viewfinder: return nits;
             case FrameStyle.Guides: return nits == null ? $"{Cursor.X}, {Cursor.Y}" : $"{Cursor.X}, {Cursor.Y}  ·  {nits}";
             default:
-                IntRect sel = Selection.IsEmpty ? Hover : Selection;
+                IntRect sel = Shown;
                 string? size = sel.IsEmpty ? null : $"{sel.Width} × {sel.Height}";
                 return nits == null ? size : size == null ? nits : size + "   " + nits;
         }
@@ -479,9 +469,9 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// </summary>
     public void SetPicking(bool on, bool quiet = false)
     {
-        if (_finishing || _picking == on) return;
-        _picking = on;
-        if (on) _then = SnipAction.Snip;
+        if (_finishing || Picking == on) return;
+        Picking = on;
+        if (on) Then = SnipAction.Snip;
         _pillKey = null;
         ToolbarChanged?.Invoke();
         if (!quiet) Announce?.Invoke(on ? "Pick colour: click, or press C, to copy the colour under the pointer; Shift adds the nits, Escape cancels" : "Pick colour off");
@@ -492,9 +482,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// every monitor. The frozen frame's, before annotations, as the snip itself is.</summary>
     private (uint Argb, float? Nits)? PixelUnderCursor()
     {
-        CapturedOutput? o = null;
-        foreach (CapturedOutput x in _outputs) if (x.Info.Bounds.Contains(Cursor.X, Cursor.Y)) { o = x; break; }
-        if (o == null) return null;
+        if (OutputAt(Cursor.X, Cursor.Y) is not { } o) return null;
         int lx = Cursor.X - o.Info.Left, ly = Cursor.Y - o.Info.Top;
         byte[] px = o.Sdr.Data;
         int i = (ly * o.Sdr.Width + lx) * 4;
@@ -537,7 +525,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     {
         get
         {
-            IntRect sel = Selection.IsEmpty ? Hover : Selection;
+            IntRect sel = Shown;
             if (sel.IsEmpty || FrameStyle == FrameStyle.Normal) return null;
             if (sel != _labelFor) { _labelFor = sel; _label = $"{sel.Width} × {sel.Height}"; }
             return _label;
@@ -592,8 +580,8 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     public void OnMouseMove(int x, int y)
     {
         Cursor = (x, y);
-        if (_picking || _pickClick) { RenderAll(); return; }   // the loupe follows; nothing is being selected or drawn
-        if (DrawingActive && _edit != null) { _edit.Move(x, y, Mods()); return; }
+        if (Picking || _pickClick) { RenderAll(); return; }   // the loupe follows; nothing is being selected or drawn
+        if (DrawingActive && Edit != null) { Edit.Move(x, y, Mods()); return; }
         _lasso.Move(x, y);   // a keyboard lasso's live edge follows the pointer, whether the keys or the mouse moved it
         switch (mode)
         {
@@ -653,9 +641,9 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             ui.TryEnqueue(() =>
             {
                 // The session may have ended, and dropped its layers, while the app was being asked.
-                if (_finishing || _done.Task.IsCompleted || !_layers.ContainsKey(w.Handle)) return;
+                if (_finishing || !_layers.ContainsKey(w.Handle)) return;
                 _layers[w.Handle] = layers.WithParts(parts);
-                if (mode != SnipMode.Window || DrawingActive || _picking || _dragStart != null) return;
+                if (mode != SnipMode.Window || DrawingActive || Picking || _dragStart != null) return;
                 Hover = WindowHover(Cursor.X, Cursor.Y);
                 RenderAll();
             });
@@ -668,7 +656,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// back in, one step per notch.</summary>
     public void OnWheel(int delta)
     {
-        if (mode != SnipMode.Window || DrawingActive || _picking || _dragStart != null) return;
+        if (mode != SnipMode.Window || DrawingActive || Picking || _dragStart != null) return;
         _wheel += delta;
         int notches = _wheel / Win32.WheelDelta;
         if (notches == 0) return;
@@ -700,19 +688,22 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         return inSelection.IsEmpty ? monitor : inSelection;
     }
 
-    /// <summary>The bounds of the monitor holding a point, or Empty. A loop, not LINQ: this runs on every mouse move.</summary>
-    private IntRect MonitorAt(int x, int y)
+    /// <summary>The bounds of the monitor holding a point, or Empty.</summary>
+    private IntRect MonitorAt(int x, int y) => OutputAt(x, y)?.Info.Bounds ?? IntRect.Empty;
+
+    /// <summary>The frozen output holding a point, or null. A loop, not LINQ: this runs on every mouse move and paint.</summary>
+    private CapturedOutput? OutputAt(int x, int y)
     {
-        foreach (CapturedOutput o in _outputs) if (o.Info.Bounds.Contains(x, y)) return o.Info.Bounds;
-        return IntRect.Empty;
+        foreach (CapturedOutput o in _outputs) if (o.Info.Bounds.Contains(x, y)) return o;
+        return null;
     }
 
     public void OnMouseDown(int x, int y)
     {
         Cursor = (x, y);
         _toolbar?.ClosePopups();   // the toolbar window never activates, so a click on the desktop must close its pickers explicitly
-        if (_picking) { _pickClick = true; CopyColour(withNits: Win32.KeyDown(Win32.VkShift)); return; }
-        if (DrawingActive && _edit != null) { _edit.Begin(x, y, Mods()); return; }
+        if (Picking) { _pickClick = true; CopyColour(withNits: Win32.KeyDown(Win32.VkShift)); return; }
+        if (DrawingActive && Edit != null) { Edit.Begin(x, y, Mods()); return; }
         _keyAnchor = null;   // the mouse takes over from a selection begun on the keyboard
         _lasso.Clear();
         switch (mode)
@@ -721,8 +712,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             case SnipMode.Freeform: _dragStart = (x, y); _path.Clear(); _path.Add((x, y)); break;
             // The window is cut from the frozen frame, not captured again on its own as an active-window snip is: the
             // snip must be what was shown and chosen, and anything drawn or exposed here is in that frame's pixels.
-            case SnipMode.Window: if (!Hover.IsEmpty) Complete(Hover, null); break;
-            case SnipMode.FullScreen: if (!Hover.IsEmpty) Complete(Hover, null); break;
+            case SnipMode.Window or SnipMode.FullScreen: if (!Hover.IsEmpty) Complete(Hover, null); break;
         }
         RenderAll();
     }
@@ -730,7 +720,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     public void OnMouseUp(int x, int y)
     {
         if (_pickClick) { _pickClick = false; return; }
-        if (DrawingActive && _edit != null) { _edit.End(x, y, Mods()); return; }
+        if (DrawingActive && Edit != null) { Edit.End(x, y, Mods()); return; }
         if (_dragStart == null) return;
         OnMouseMove(x, y);
         bool click = Math.Abs(_dragStart.Value.X - x) < 3 && Math.Abs(_dragStart.Value.Y - y) < 3;
@@ -756,7 +746,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     private void Complete(IntRect region, IReadOnlyList<(int X, int Y)>? path)
     {
         // Text and pins have no annotate step: the selection is what they were armed for.
-        if (settings.AfterSelect == "annotate" && _pendingSelection.IsEmpty && _then == SnipAction.Snip)
+        if (settings.AfterSelect == "annotate" && _pendingSelection.IsEmpty && Then == SnipAction.Snip)
         {
             _pendingSelection = region; _pendingPath = path; Selection = region;
             _path.Clear();          // the lasso is kept in _pendingPath; the overlay now outlines its bounding box instead
@@ -770,13 +760,11 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
 
     /// <summary>The outcome for a finished selection, carrying the document and what the selection is for.</summary>
     private OverlayOutcome Outcome(IntRect region, IReadOnlyList<(int X, int Y)>? path)
-        => new(region, path, -1, _edit?.Doc, _edit?.Doc.Exposure ?? 1f) { Action = _then };
-
-    private SnipAction _then;
+        => new(region, path, -1, Edit?.Doc, Edit?.Doc.Exposure ?? 1f) { Action = Then };
 
     /// <summary>What the next selection is for: an ordinary snip, or armed from the toolbar (or T, P) to copy its text
     /// or pin it.</summary>
-    public SnipAction Then => _then;
+    public SnipAction Then { get; private set; }
 
     /// <summary>Raised with a sentence for the toolbar's live region, so a screen reader hears what changed.</summary>
     public Action<string>? Announce { get; set; }
@@ -789,8 +777,8 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     public void Arm(SnipAction action)
     {
         if (_finishing) return;
-        _then = _then == action ? SnipAction.Snip : action;
-        if (_then != SnipAction.Snip)
+        Then = Then == action ? SnipAction.Snip : action;
+        if (Then != SnipAction.Snip)
         {
             SetPicking(false, quiet: true);   // the pointer is for one thing at a time
             if (!_pendingSelection.IsEmpty) { Finish(Outcome(_pendingSelection, _pendingPath)); return; }
@@ -798,7 +786,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             if (!Selection.IsEmpty && _dragStart == null && Selection.Width > 1 && Selection.Height > 1) { _keyAnchor = null; Finish(Outcome(Selection, null)); return; }
         }
         ToolbarChanged?.Invoke();
-        Announce?.Invoke(_then switch
+        Announce?.Invoke(Then switch
         {
             SnipAction.CopyText => "Copy text: select an area to copy the text in it",
             SnipAction.Pin => "Pin to screen: select an area to pin it",
@@ -827,16 +815,16 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         if (vk == Win32.VkEscape)
         {
             // Escape peels off annotation state first (pending text, marquee, drag, selection) and cancels the snip last.
-            if (_picking) { SetPicking(false); return; }
+            if (Picking) { SetPicking(false); return; }
             if (_toolbar is { KeysShown: true } keys) { keys.ShowKeys(false); Announce?.Invoke("Keyboard shortcuts hidden"); return; }
-            if (_annotating && _edit != null && _edit.Escape()) { RenderAll(); return; }
+            if (_annotating && Edit != null && Edit.Escape()) { RenderAll(); return; }
             if (_keyAnchor != null) { DropAnchor(); Announce?.Invoke("Selection cleared"); RenderAll(); return; }
             if (_lasso.Active) { _lasso.Clear(); Announce?.Invoke("Lasso cleared"); RenderAll(); return; }
             Finish(OverlayOutcome.Cancelled); return;
         }
         if (vk == Win32.VkA && !ctrl && !shift && !alt) { Annotating = !Annotating; return; }
         // The armed picker takes C, Space and Enter as its click, ahead of the tool letters and the selection keys.
-        if (_picking && !ctrl && vk is Win32.VkC or Win32.VkSpace or Win32.VkReturn) { CopyColour(withNits: shift); return; }
+        if (Picking && !ctrl && vk is Win32.VkC or Win32.VkSpace or Win32.VkReturn) { CopyColour(withNits: shift); return; }
         if (_annotating && _toolbar != null)
         {
             // Only a tool letter hands the mouse back to drawing; undo, redo, delete and crop-apply must leave a
@@ -972,7 +960,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// follow it; the move is applied here too rather than waiting for the WM_MOUSEMOVE it generates.</summary>
     private void MoveCursor(int dx, int dy)
     {
-        List<IntRect> monitors = _outputs.Select(o => o.Info.Bounds).ToList();
+        List<IntRect> monitors = Monitors;
         if (monitors.Count == 0) monitors.Add(desktop);
         (int x, int y) = KeyboardSelection.Step(Cursor.X, Cursor.Y, dx, dy, monitors);
         User32.SetCursorPos(x, y);
@@ -1039,7 +1027,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
 
     public void Finish(OverlayOutcome outcome)
     {
-        if (_finishing || _done.Task.IsCompleted) return;
+        if (_finishing) return;
         _finishing = true;
         // Stopped and detached: a stopped timer still holds its Tick, and the Tick holds this session, which the
         // dispatcher then keeps alive with whatever it still references, the frames among them.
@@ -1066,7 +1054,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         _path.Clear(); _pendingPath = null; _lasso.Clear();
         _ownHwnds.Clear();
         _outputs = NoOutputs;
-        if (_edit is { } edit)
+        if (Edit is { } edit)
         {
             // The document outlives the session (it travels on in the result). Its cached redaction tiles hold the
             // pooled frames they were rendered from, and its Changed event reaches this session through EditSession,
@@ -1074,7 +1062,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             Annotate.ShapeRenderer.InvalidateRedactions(edit.Doc);
             edit.Detach();
         }
-        _edit = null;
+        Edit = null;
         // An exposure preview pass may still be tonemapping into o.Sdr on a worker thread, and CaptureResult.Build reads
         // those frames as soon as _done completes, so wait for the pass to finish first.
         _exposure?.Cancel();
@@ -1093,10 +1081,10 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     /// <summary>The text tool asked for a string: a borderless box at the click point, then back to the overlay.</summary>
     private async Task AskText()
     {
-        if (_edit?.PendingText is not (int x, int y)) return;
+        if (Edit?.PendingText is not (int x, int y)) return;
         try
         {
-            var w = Annotate.TextEntryWindow.For(_edit.Style, Accent);
+            var w = Annotate.TextEntryWindow.For(Edit.Style, Accent);
             _textWindow = w;
             _ownHwnds.Add(w.Hwnd);      // window mode must not offer to snip our own box
             // Owned by the frame under the click, so the box stays above it while it has the keyboard.
@@ -1108,13 +1096,13 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             _owned.Remove(w.Hwnd);
             if (_textWindow == w) _textWindow = null;
             if (_finishing) return;                      // the snip ended; the document is already handed over
-            if (text == null) _edit?.CancelText(); else _edit?.CommitText(text);
+            if (text == null) Edit?.CancelText(); else Edit?.CommitText(text);
             RefocusOverlay();
         }
         catch (Exception e)
         {
             log.Warn("text entry: " + e.Message);
-            _edit?.CancelText();
+            Edit?.CancelText();
         }
     }
 
@@ -1147,15 +1135,13 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     public string? NitsText()
     {
         if (!settings.ShowNitsReadout) return null;
-        CapturedOutput? o = null;   // a loop, not LINQ: this is on the paint path
-        foreach (CapturedOutput x in _outputs) if (x.ReadableHdr != null && x.Info.Bounds.Contains(Cursor.X, Cursor.Y)) { o = x; break; }
-        if (o?.ReadableHdr is not { } f) return null;
+        if (OutputAt(Cursor.X, Cursor.Y) is not { ReadableHdr: { } f } o) return null;
         string text;
         if (f.TrySample(Cursor.X - o.Info.Left, Cursor.Y - o.Info.Top, out float r, out float g, out float b))
             text = _lastNits = $"{Nits(Core.Color.Transfer.Nits(r, g, b))} nits";
         else if (_lastNits != null && f.Readable) { text = _lastNits; CatchUpStats(); }
         else return null;
-        IntRect sel = Selection.IsEmpty ? Hover : Selection;
+        IntRect sel = Shown;
         IntRect hit = sel.Intersect(o.Info.Bounds);
         if (!hit.IsEmpty)
         {

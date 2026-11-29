@@ -18,6 +18,8 @@ public interface IOverlayHost
     /// <summary>The committed selection; <see cref="Hover"/> stands in while it is empty (window and full-screen modes).</summary>
     IntRect Selection { get; }
     IntRect Hover { get; }
+    /// <summary>What the frame outlines: <see cref="Selection"/>, or <see cref="Hover"/> while the selection is empty.</summary>
+    IntRect Shown { get; }
     /// <summary>The freeform outline being drawn, in screen pixels.</summary>
     IReadOnlyList<(int X, int Y)> Path { get; }
     (int X, int Y) Cursor { get; }
@@ -76,11 +78,11 @@ public interface IOverlayHost
     /// Renders the annotation document for one monitor: (base frame, viewport, target, viewport-relative dirty area)
     /// and returns the viewport-relative rectangle actually painted, which may be larger than the dirty area.
     /// </summary>
-    Func<BgraImage, IntRect, BgraImage, IntRect?, IntRect> RenderShapes { get; }
+    IntRect RenderShapes(BgraImage baseImg, IntRect monitor, BgraImage target, IntRect? dirty);
 
     /// <summary>Paints the in-progress shape, the handles and the crop marquee straight onto the overlay's device context.</summary>
-    Action<IntPtr, IntRect> DrawChrome { get; }
+    void DrawChrome(IntPtr hdc, IntRect monitor);
 
-    /// <summary>Optional clipping stripes over the annotated buffer: (back buffer, monitor, painted area).</summary>
-    Action<BgraImage, IntRect, IntRect>? Zebra { get; }
+    /// <summary>Clipping stripes over the annotated buffer, when they are on: (back buffer, monitor, painted area).</summary>
+    void Zebra(BgraImage back, IntRect monitor, IntRect painted);
 }
