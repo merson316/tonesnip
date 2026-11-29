@@ -452,11 +452,20 @@ public sealed partial class ViewerWindow : Window
     {
         if (nits is float n && App.Current.Settings.ShowNitsReadout)
         {
-            NitsReadout.Text = $"{Core.Extract.ColorText.Nits(n, App.Current.Settings.PreciseNits)} nits";
+            // Raised on every pointer move; the text is rebuilt only when the value or its precision changed.
+            bool precise = App.Current.Settings.PreciseNits;
+            if (_nitsShown != (n, precise))
+            {
+                _nitsShown = (n, precise);
+                NitsReadout.Text = $"{Core.Extract.ColorText.Nits(n, precise)} nits";
+            }
             NitsReadout.Visibility = Visibility.Visible;
         }
         else NitsReadout.Visibility = Visibility.Collapsed;
     }
+
+    /// <summary>The value and precision <see cref="NitsReadout"/> last showed.</summary>
+    private (float Nits, bool Precise)? _nitsShown;
 
     // ----- the colour picker -----
 
