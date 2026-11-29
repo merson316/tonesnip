@@ -20,6 +20,7 @@ public class PopupWindow : Window
     private readonly bool _activate;
     private readonly bool _shadow;
     private bool _closed;
+    private bool _closeRequested;
     private bool _sizeChecked;
     private bool _logged, _repairLogged;
     /// <summary>How often the window has been moved back to its placed rectangle; capped to avoid a resize loop.</summary>
@@ -136,6 +137,20 @@ public class PopupWindow : Window
         SizeInt32 client = AppWindow.ClientSize;
         if (client.Width != r.Width || client.Height != r.Height)
             App.Current.Log.Warn($"popup client {client.Width}x{client.Height} differs from the {r.Width}x{r.Height} window asked for");
+    }
+
+    /// <summary>
+    /// Hides the window now and closes it on the next dispatcher turn. Closing a WinUI window from inside its own input
+    /// or activation handler, or a storyboard callback, tears its content island down mid-event, so every popup closes
+    /// through here. Safe to call more than once, and on a closed window.
+    /// </summary>
+    public void RequestClose()
+    {
+        if (_closed || _closeRequested) return;
+        _closeRequested = true;
+        try { AppWindow.Hide(); }
+        catch (Exception e) { App.Current.Log.Debug($"popup hide before close: {GetType().Name}: {e.Message}"); }
+        DispatcherQueue.TryEnqueue(() => { if (!_closed) Close(); });
     }
 
     /// <summary>Places the window at the bottom right of the primary work area (of the primary monitor when that is

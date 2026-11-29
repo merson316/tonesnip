@@ -133,8 +133,7 @@ public sealed partial class HistoryFlyout : PopupWindow
     /// <summary>Shows the flyout; the rows and the placement follow the first layout pass.</summary>
     public void Open() => ShowPopup(OnPlaced);
 
-    /// <summary>Closes on the next dispatcher turn: closing a WinUI window from inside its own input or activation
-    /// handler tears down the island mid-event.</summary>
+    /// <summary>Hides the card and closes it on the next dispatcher turn (<see cref="PopupWindow.RequestClose"/>).</summary>
     public void Dismiss()
     {
 #if TONESNIP_HARNESS
@@ -144,7 +143,7 @@ public sealed partial class HistoryFlyout : PopupWindow
 #endif
         _closing = true;
         _watch.Stop();
-        DispatcherQueue.TryEnqueue(Close);
+        RequestClose();
     }
 
     /// <summary>A drag out of the card (<see cref="DragHolds"/>) keeps it open: a drop may hand another window the

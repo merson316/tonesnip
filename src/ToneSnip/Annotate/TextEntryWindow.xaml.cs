@@ -121,6 +121,6 @@ public sealed partial class TextEntryWindow : PopupWindow
         Box.Focus(FocusState.Programmatic);
     }
 
-    // Both callers run inside this window's own input dispatch, so the close is queued until that input is done.
-    private void Finish(string? text) { if (_done.TrySetResult(text)) DispatcherQueue.TryEnqueue(Close); }
+    // Both callers run inside this window's own input dispatch, so the close waits for that input to be done.
+    private void Finish(string? text) { if (_done.TrySetResult(text)) RequestClose(); }
 }

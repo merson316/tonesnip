@@ -167,8 +167,8 @@ public sealed partial class ToastWindow : PopupWindow
         _dismissing = true;
         _dwell.Stop();
         _fade?.Stop();
-        _fade = Controls.Fades.Opacity(Root, 1, 0, FadeMs, easeOut: true, done: CloseNow);
-        if (_fade == null) CloseNow();
+        _fade = Controls.Fades.Opacity(Root, 1, 0, FadeMs, easeOut: true, done: RequestClose);
+        if (_fade == null) RequestClose();
     }
 
     /// <summary>Hides immediately and then closes, before a snip captures the desktop.</summary>
@@ -178,16 +178,7 @@ public sealed partial class ToastWindow : PopupWindow
         _dismissing = true;
         _dwell.Stop();
         _fade?.Stop();
-        AppWindow.Hide();
-        CloseNow();
-    }
-
-    private void CloseNow()
-    {
-        if (IsClosed) return;
-        // Deferred: closing a WinUI window from inside its own input handling or a storyboard callback breaks its
-        // content island.
-        DispatcherQueue.TryEnqueue(Close);
+        RequestClose();
     }
 
     /// <summary>The same corner as the Recent flyout.</summary>

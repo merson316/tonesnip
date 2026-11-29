@@ -246,7 +246,7 @@ public sealed partial class PinWindow : PopupWindow
     // ----- commands -----
 
     /// <summary>Deferred: closing a WinUI window inside its own input handling breaks its content island.</summary>
-    private void Unpin() => DispatcherQueue.TryEnqueue(() => { if (!IsClosed) Close(); });
+    private void Unpin() => RequestClose();
 
     private void OnClose(object sender, RoutedEventArgs e) => Unpin();
 
