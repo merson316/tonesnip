@@ -35,6 +35,31 @@ public class CompositorTests
     }
 
     [Fact]
+    public void Every_pixel_no_monitor_covers_is_cleared_whatever_the_buffer_held()
+    {
+        // An L of three monitors, one overlapping another, with a gap between two and nothing in the bottom right: the
+        // region holds uncovered pixels at a row's start, middle and end, and whole uncovered rows.
+        var layers = new[]
+        {
+            new OutputLayer(new IntRect(0, 0, 40, 30), Solid(40, 30, 10, 20, 30)),
+            new OutputLayer(new IntRect(50, 0, 30, 20), Solid(30, 20, 40, 50, 60)),
+            new OutputLayer(new IntRect(30, 10, 30, 30), Solid(30, 30, 70, 80, 90)),
+        };
+        var region = new IntRect(-5, -2, 90, 50);
+        var into = new BgraImage(region.Width, region.Height, Enumerable.Repeat((byte)0xCD, region.Width * region.Height * 4).ToArray());
+        Compositor.ComposeInto(layers, region, into);
+        for (int y = region.Top; y < region.Bottom; y++)
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                OutputLayer? top = layers.LastOrDefault(l => l.Bounds.Contains(x, y));   // later layers are copied over earlier ones
+                int i = ((y - region.Top) * region.Width + x - region.Left) * 4;
+                byte[] want = top == null ? new byte[4] : top.Image.Data.AsSpan(0, 4).ToArray();
+                Assert.True(want.AsSpan().SequenceEqual(into.Data.AsSpan(i, 4)), $"pixel ({x}, {y})");
+            }
+        Assert.Equal(into.Data, Compositor.Compose(layers, region).Data);
+    }
+
+    [Fact]
     public void Crop_copies_the_subrectangle()
     {
         BgraImage img = Solid(10, 10, 1, 2, 3);

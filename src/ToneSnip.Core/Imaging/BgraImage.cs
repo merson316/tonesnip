@@ -22,6 +22,10 @@ public sealed class BgraImage
 
     public static BgraImage Blank(int width, int height) => new(width, height, new byte[checked(width * height * 4)]);
 
+    /// <summary>An image whose pixels are whatever the memory held, for a caller that writes every one of them: zeroing
+    /// a snip-sized buffer first is a pass over it for nothing.</summary>
+    public static BgraImage Uninitialized(int width, int height) => new(width, height, GC.AllocateUninitializedArray<byte>(checked(width * height * 4)));
+
     public BgraImage Crop(IntRect r)
     {
         if (r.IsEmpty || r.Left < 0 || r.Top < 0 || r.Right > Width || r.Bottom > Height) throw new ArgumentOutOfRangeException(nameof(r), $"{r} is outside {Width}x{Height}");

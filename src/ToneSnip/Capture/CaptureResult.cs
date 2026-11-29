@@ -120,7 +120,7 @@ public sealed class CaptureResult
         if (Doc == null || (Doc.Shapes.Count == 0 && Doc.Crop.IsEmpty)) return Image;
         IntRect viewport = Doc.Crop.IsEmpty ? Region : Doc.Crop.Intersect(Region);
         BgraImage baseImg = viewport == Region ? Image : Image.Crop(viewport.Offset(-Region.Left, -Region.Top));
-        var target = BgraImage.Blank(baseImg.Width, baseImg.Height);
+        var target = BgraImage.Uninitialized(baseImg.Width, baseImg.Height);   // the render copies the whole base in first
         Annotate.ShapeRenderer.Render(Doc, baseImg, viewport, target, null, accent);
         if (Freeform != null && ClipToLassoSetting()) FreeformMask.Apply(target, viewport, Freeform);   // annotations are clipped to the lasso like the pixels are
         return target;
