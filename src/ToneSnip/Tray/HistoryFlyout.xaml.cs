@@ -311,8 +311,10 @@ public sealed partial class HistoryFlyout : PopupWindow
         string folder = App.Current.Settings.ResolvedSaveFolder(AppPaths.Pictures);
         // Captured on the UI thread: Window is thread-affine.
         DispatcherQueue ui = DispatcherQueue;
-        _ = Task.Run(() =>
+        Task written = App.Current.History.Written;   // a row's delete runs in the history's write queue
+        _ = Task.Run(async () =>
         {
+            await written;
             (int Count, long Bytes) totals = ScanFolder(folder);
             // App.FolderTotals is only read and written on the UI thread.
             ui.TryEnqueue(() =>

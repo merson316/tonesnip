@@ -323,14 +323,48 @@ public sealed class SnipHistory
         Save();
     }
 
+    /// <summary>
+    /// Takes the row out of the list at once, then deletes its files and writes history.json off the UI thread, in the
+    /// same queue as every other history write: the Recycle Bin's shell call and the link walk in <see cref="MayDelete"/>
+    /// can take a noticeable time. As before, a file that cannot be deleted is logged and left where it is; the row is
+    /// gone either way. UI thread.
+    /// </summary>
     public void Remove(HistoryItem item, bool deleteFile)
     {
-        // The snip and its sidecar may go to the Recycle Bin; the thumbnail is the app's cache and is deleted outright.
-        if (deleteFile) { DeleteOwn(item.Entry.Path, SnipFiles, recycle: true); DeleteOwn(item.Entry.HdrPath, SnipFiles, recycle: true); }
-        DeleteOwn(item.Entry.Thumb, Png);
-        _list.Remove(item.Entry.Id);
+        HistoryEntry entry = item.Entry;
+        // Read here: the folders this process wrote into change on the UI thread, and the setting can change later.
+        string[] roots = DeleteRoots();
+        bool recycle = _recycle();
+        _list.Remove(entry.Id);
         _items.Remove(item);
-        Save();
+        List<HistoryEntry> snapshot = _list.Entries.ToList();
+        QueueWrite(() =>
+        {
+            // The snip and its sidecar may go to the Recycle Bin; the thumbnail is the app's cache and is deleted outright.
+            if (deleteFile)
+            {
+                // On a short-lived STA thread, the apartment the shell's file operation expects (it ran on the UI
+                // thread before); the pool's threads are MTA.
+                RunInSta(() =>
+                {
+                    DeleteOwn(entry.Path, SnipFiles, roots, recycle);
+                    DeleteOwn(entry.HdrPath, SnipFiles, roots, recycle);
+                });
+            }
+            DeleteOwn(entry.Thumb, Png, roots, recycle: false);
+            WriteFile(snapshot);
+        });
+        Changed?.Invoke();
+    }
+
+    /// <summary>Runs <paramref name="work"/> on a new STA thread and waits for it. <paramref name="work"/> logs its own
+    /// failures.</summary>
+    private static void RunInSta(Action work)
+    {
+        var thread = new Thread(() => work()) { IsBackground = true, Name = "history delete" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
     }
 
     /// <summary>A result the viewer can open for this entry: the retained one while it exists, else one decoded from the file.</summary>
@@ -414,6 +448,10 @@ public sealed class SnipHistory
         lock (_writeGate) _writes = _writes.ContinueWith(_ => write(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
+    /// <summary>Completes once every write queued so far has run, deletes included: the footer's folder scan waits on it,
+    /// so a file just deleted from a row is not counted.</summary>
+    public Task Written { get { lock (_writeGate) return _writes; } }
+
     /// <summary>
     /// Blocks until every queued write has reached the disk, or <paramref name="budget"/> has passed: for Quit and the
     /// end of the Windows session, after which the process may be gone. Cannot deadlock, as the writes run on the pool
@@ -449,11 +487,10 @@ public sealed class SnipHistory
     /// A refused path is logged and left alone; the row is still removed. So a file saved outside the save folder in an
     /// earlier session is kept.
     /// </summary>
-    private bool MayDelete(string? path, string[] extensions)
+    private bool MayDelete(string? path, string[] extensions, string[] roots)
     {
         if (path == null) return false;
         if (!PathGuard.HasExtension(path, extensions)) { _log.Warn("history delete refused (not a snip file): " + PathGuard.Describe(path)); return false; }
-        string[] roots = new[] { AppPaths.Dir, _saveFolder() }.Concat(_written).ToArray();
         if (!PathGuard.IsUnder(path, roots)) { _log.Warn("history delete refused (outside this app's folders): " + PathGuard.Describe(path)); return false; }
         if (HasReparsePoint(path, roots)) { _log.Warn("history delete refused (reparse point on the way): " + PathGuard.Describe(path)); return false; }
         return true;
@@ -479,18 +516,27 @@ public sealed class SnipHistory
         catch { return true; }
     }
 
-    /// <summary>Deletes one of the app's own files if <see cref="MayDelete"/> allows it, logging any failure.
-    /// <para>With <paramref name="recycle"/> (the user's snip and sidecar) and <c>SnipSettings.DeleteToRecycleBin</c>
-    /// on, the file goes to the Recycle Bin; if the shell refuses, the file is left rather than permanently
+    /// <summary>Deletes one of the app's own files outright (a thumbnail) on the UI thread; see the overload.</summary>
+    private void DeleteOwn(string? path, string[] extensions) => DeleteOwn(path, extensions, DeleteRoots(), recycle: false);
+
+    /// <summary>The folders <see cref="MayDelete"/> allows deletes under. UI thread, since <see cref="_written"/> changes
+    /// there.</summary>
+    private string[] DeleteRoots() => new[] { AppPaths.Dir, _saveFolder() }.Concat(_written).ToArray();
+
+    /// <summary>Deletes one of the app's own files if <see cref="MayDelete"/> allows it, logging any failure. Any
+    /// thread.
+    /// <para>With <paramref name="recycle"/> (the user's snip and sidecar, with <c>SnipSettings.DeleteToRecycleBin</c>
+    /// on) the file goes to the Recycle Bin; if the shell refuses, the file is left rather than permanently
     /// deleted.</para></summary>
-    private void DeleteOwn(string? path, string[] extensions, bool recycle = false)
+    /// <param name="roots"><see cref="DeleteRoots"/>, read on the UI thread.</param>
+    private void DeleteOwn(string? path, string[] extensions, string[] roots, bool recycle)
     {
-        if (!MayDelete(path, extensions)) return;
+        if (!MayDelete(path, extensions, roots)) return;
         // A failed delete is logged, never swallowed.
         try
         {
             if (!File.Exists(path)) return;
-            if (recycle && _recycle())
+            if (recycle)
             {
                 if (!Shell.Recycle(path, _log)) _log.Warn($"history delete '{path}': the Recycle Bin would not take it, so the file was left alone");
                 return;
