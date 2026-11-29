@@ -551,8 +551,7 @@ public sealed partial class AnnotateBar : UserControl
 
     private void OnDone(object sender, RoutedEventArgs e) { ClosePanels(); DoneClicked?.Invoke(); }
 
-    private static SolidColorBrush Brush(uint argb)
-        => new(new global::Windows.UI.Color { A = (byte)(argb >> 24), R = (byte)(argb >> 16), G = (byte)(argb >> 8), B = (byte)argb });
+    private static SolidColorBrush Brush(uint argb) => new(Theme.Argb.ToColor(argb));
 
     /// <summary>What a key did, so the overlay can tell picking a tool (which takes the mouse back from the capture
     /// modes) from a command like undo or delete.</summary>

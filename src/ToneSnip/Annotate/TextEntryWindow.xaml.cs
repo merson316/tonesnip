@@ -65,8 +65,7 @@ public sealed partial class TextEntryWindow : PopupWindow
         this.WhenClosed(() => _done.TrySetResult(null));
     }
 
-    private static SolidColorBrush Brush(uint argb)
-        => new(new global::Windows.UI.Color { A = 255, R = (byte)(argb >> 16), G = (byte)(argb >> 8), B = (byte)argb });
+    private static SolidColorBrush Brush(uint argb) => new(Theme.Argb.ToOpaqueColor(argb));
 
     /// <summary>Which frame brush is showing. Unlike <c>_focused</c>, which records that the box was given focus once,
     /// this follows focus both ways.</summary>

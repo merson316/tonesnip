@@ -154,7 +154,7 @@ public static class ThemeManager
         foreach ((string theme, bool dark) in new[] { ("Light", false), ("Dark", true) })
         {
             uint argb = SystemAccent(dark);
-            var accent = global::Windows.UI.Color.FromArgb(255, (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+            global::Windows.UI.Color accent = Argb.ToOpaqueColor(argb);
             if (ThemeBrush(app, theme, "Accent") is { } a) a.Color = accent;
             if (ThemeBrush(app, theme, "AccentText") is { } t) t.Color = OnAccent(accent);
         }

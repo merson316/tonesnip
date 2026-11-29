@@ -18,6 +18,6 @@ internal static class Backdrop
     public static void Apply(Window window, Grid root)
     {
         if (UseMica) { window.SystemBackdrop = new MicaBackdrop(); return; }
-        root.Style = (Style)Application.Current.Resources["SolidWindowRoot"];
+        root.Style = Controls.AppStyles.Get("SolidWindowRoot");
     }
 }

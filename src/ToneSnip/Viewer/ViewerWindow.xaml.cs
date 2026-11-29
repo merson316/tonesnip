@@ -538,7 +538,7 @@ public sealed partial class ViewerWindow : Window
         var image = new Image { Source = _loupeBitmap, Width = size / s, Height = size / s, Stretch = Stretch.Fill };
         var white = new Border { BorderBrush = new SolidColorBrush(Colors.White), BorderThickness = new Thickness(half), Child = image };
         _loupeRing = new Border { BorderBrush = new SolidColorBrush(Colors.Black), BorderThickness = new Thickness(ring - half), Child = white };
-        _loupeText = new TextBlock { Style = (Microsoft.UI.Xaml.Style)Application.Current.Resources["Caption"], Foreground = new SolidColorBrush(Colors.White), TextWrapping = TextWrapping.NoWrap };
+        _loupeText = new TextBlock { Style = Controls.AppStyles.Get("Caption"), Foreground = new SolidColorBrush(Colors.White), TextWrapping = TextWrapping.NoWrap };
         _loupeLabel = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x20, 0x20, 0x20)),

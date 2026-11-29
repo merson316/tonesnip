@@ -54,7 +54,7 @@ public sealed partial class CountdownWindow : PopupWindow
     {
         if (Theme.ThemeManager.IsHighContrast) return;
         uint argb = Theme.ThemeManager.SystemAccentArgb;
-        var accent = global::Windows.UI.Color.FromArgb(255, (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        global::Windows.UI.Color accent = Theme.Argb.ToOpaqueColor(argb);
         Card.Background = new SolidColorBrush(accent);
         Label.Foreground = new SolidColorBrush(Theme.ThemeManager.OnAccent(accent));
     }
