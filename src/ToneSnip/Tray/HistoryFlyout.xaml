@@ -103,11 +103,10 @@
             <FontIcon Style="{StaticResource Glyph}" Glyph="{StaticResource GlyphFilter}" FontSize="16"/>
           </Button>
         </StackPanel>
-        <!-- The DelayPill template supplies the glyph. ShowDelay extends the accessible name to include the value,
-             e.g. "Delay, 3 seconds". -->
-        <Button x:Name="DelayBtn" Grid.Column="3" Style="{StaticResource DelayPill}" VerticalAlignment="Center" Margin="4,0,4,0"
-                AutomationProperties.AutomationId="Flyout_DelayPill" AutomationProperties.Name="Delay"
-                ToolTipService.ToolTip="Delay before the snip" Click="OnDelayPicker"/>
+        <!-- The control sets its label, brushes and accessible name ("Delay, 3 seconds") from Seconds and IsOpen. -->
+        <controls:DelayPill x:Name="DelayBtn" Grid.Column="3" Style="{StaticResource DelayPill}" VerticalAlignment="Center" Margin="4,0,4,0"
+                            AutomationProperties.AutomationId="Flyout_DelayPill"
+                            ToolTipService.ToolTip="Delay before the snip" Click="OnDelayPicker"/>
         <Button x:Name="SettingsBtn" Grid.Column="4" Style="{StaticResource GlyphButton}"
                 AutomationProperties.AutomationId="Flyout_SettingsButton" AutomationProperties.Name="Settings"
                 Foreground="{ThemeResource TextSecondary}" ToolTipService.ToolTip="Settings" Click="OnSettings">

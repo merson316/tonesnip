@@ -32,9 +32,6 @@ public sealed partial class ToolbarWindow : PopupWindow
         InitializeComponent();
         // The bar, its bands and the tool row follow the app theme; the GDI chrome the overlay draws itself does not.
         Theme.ThemeManager.Attach(this);
-        // The delay pill's brushes are assigned from code, so they are re-read on a theme change.
-        Root.ActualThemeChanged += OnThemeChanged;
-        this.WhenClosed(() => Root.ActualThemeChanged -= OnThemeChanged);
         _delay = SnipSettings.Delays.Contains(session.Settings.DefaultDelay) ? session.Settings.DefaultDelay : 0;
         DelayRow.Seconds = _delay;
         DelayRow.Picked += OnDelayPicked;
@@ -183,22 +180,11 @@ public sealed partial class ToolbarWindow : PopupWindow
         _session.RefocusOverlay();
     }
 
-    /// <summary>
-    /// Re-reads the delay pill's brushes, which were copied from the Tok swatches and go stale on a theme change.
-    /// <para>ActualThemeChanged rather than <c>ThemeManager.Changed</c>, because Changed fires before the framework has
-    /// re-resolved the swatches' ThemeResources.</para>
-    /// </summary>
-    private void OnThemeChanged(FrameworkElement sender, object args) => ShowDelay(DelayRow.Visibility == Visibility.Visible);
-
-    /// <summary>The pill carries the delay a restart would use: secondary while there is none, primary once one is set,
-    /// and filled while its band is open.</summary>
+    /// <summary>The pill carries the delay a restart would use, filled while its band is open.</summary>
     private void ShowDelay(bool open)
     {
-        DelayBtn.Content = _delay == 0 ? "No delay" : $"{_delay} s";
-        DelayBtn.Foreground = (_delay == 0 ? TokSecondary : TokPrimary).Background;
-        // Cleared rather than set to null: the style's Transparent is what keeps the pill's padding clickable.
-        if (open) DelayBtn.Background = TokLayer.Background;
-        else DelayBtn.ClearValue(Microsoft.UI.Xaml.Controls.Control.BackgroundProperty);
+        DelayBtn.Seconds = _delay;
+        DelayBtn.IsOpen = open;
     }
 
     /// <summary>Shows or hides a band, fading its content in when it appears. The caller re-places the window.</summary>

@@ -362,7 +362,7 @@ public sealed partial class HistoryFlyout : PopupWindow
     }
 
     /// <summary>
-    /// Rebuilds the brushes this window sets from code (the row style and the delay pill) once the framework has
+    /// Rebuilds the brushes this window sets from code (the row style) once the framework has
     /// re-resolved the tree's ThemeResources. <c>ThemeManager.Changed</c> would be too early.
     /// </summary>
     private void OnThemeChanged(FrameworkElement sender, object args)
@@ -370,7 +370,6 @@ public sealed partial class HistoryFlyout : PopupWindow
         if (IsClosed) return;
         _style = NewRowStyle();
         foreach (HistoryRow row in _rows) row.Restyle(_style);
-        ShowDelay(DelayRow.Visibility == Visibility.Visible);
     }
 
     /// <summary>The brushes and thumbnail size shared by all rows, read from the Tok swatches so they come from this
@@ -459,18 +458,11 @@ public sealed partial class HistoryFlyout : PopupWindow
         _bandFade = Controls.Fades.Opacity(DelayRow, 0, 1, FadeMs, easeOut: true);
     }
 
-    /// <summary>Shows the current delay on the pill: secondary text when none, primary when set, filled while the band
-    /// is open, matching the overlay toolbar.</summary>
+    /// <summary>Shows the current delay on the pill, filled while the band is open, as the overlay toolbar does.</summary>
     private void ShowDelay(bool open)
     {
-        int d = Delay;
-        DelayBtn.Content = d == 0 ? "No delay" : $"{d} s";
-        // Spelled out for screen readers rather than the visible "3 s".
-        AutomationProperties.SetName(DelayBtn, d == 0 ? "Delay, no delay" : $"Delay, {d} seconds");
-        DelayBtn.Foreground = (d == 0 ? TokSecondary : TokPrimary).Background;
-        // Cleared rather than set to null: the style's Transparent keeps the pill's padding hit-testable.
-        if (open) DelayBtn.Background = TokLayer.Background;
-        else DelayBtn.ClearValue(Control.BackgroundProperty);
+        DelayBtn.Seconds = Delay;
+        DelayBtn.IsOpen = open;
     }
 
     private void OnSettings(object sender, RoutedEventArgs e) { Dismiss(); App.Current.ShowSettings(); }

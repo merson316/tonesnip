@@ -20,10 +20,10 @@
           <controls:ModeGroup x:Name="Modes" VerticalAlignment="Center" AutomationProperties.AutomationId="Overlay_Modes"
                               AutomationProperties.Name="Capture mode"/>
           <Rectangle Style="{StaticResource ToolDivider}"/>
-          <!-- The stopwatch glyph is part of the DelayPill template; code sets the label and foreground. -->
-          <Button x:Name="DelayBtn" Style="{StaticResource DelayPill}" VerticalAlignment="Center"
-                  AutomationProperties.AutomationId="Overlay_DelayPill" AutomationProperties.Name="Delay"
-                  ToolTipService.ToolTip="Delay" Click="OnDelayPicker"/>
+          <!-- The control sets its label, brushes and accessible name ("Delay, 3 seconds") from Seconds and IsOpen. -->
+          <controls:DelayPill x:Name="DelayBtn" Style="{StaticResource DelayPill}" VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="Overlay_DelayPill"
+                              ToolTipService.ToolTip="Delay" Click="OnDelayPicker"/>
           <Rectangle Style="{StaticResource ToolDivider}"/>
           <ToggleButton x:Name="BtnAnnotate" Style="{StaticResource ToolToggle}" AutomationProperties.Name="Annotate"
                         AutomationProperties.AutomationId="Overlay_AnnotateToggle"
@@ -93,13 +93,6 @@
            is out of the UIA tree and raises nothing. -->
       <TextBlock x:Name="Announcer" Width="0" Height="0" AutomationProperties.LiveSetting="Polite"
                  AutomationProperties.AutomationId="Overlay_Announcer"/>
-      <!-- The brushes the delay pill switches between, resolved by XAML so the window's forced dark theme picks them;
-           a code-side resource lookup would read the app's theme instead. -->
-      <Grid Visibility="Collapsed">
-        <Border x:Name="TokPrimary" Background="{ThemeResource TextPrimary}"/>
-        <Border x:Name="TokSecondary" Background="{ThemeResource TextSecondary}"/>
-        <Border x:Name="TokLayer" Background="{ThemeResource SurfaceLayer}"/>
-      </Grid>
     </StackPanel>
   </Border>
 </interop:PopupWindow>
