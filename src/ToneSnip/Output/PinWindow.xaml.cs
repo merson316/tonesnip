@@ -265,7 +265,7 @@ public sealed partial class PinWindow : PopupWindow
     {
         try
         {
-            await ClipboardWriter.Enqueue(() => ClipboardWriter.Set(Decode(), _png, App.Current.Log));
+            await ClipboardWriter.SetQueued(() => (Decode(), _png, null), App.Current.Log);
         }
         catch (Exception ex) { App.Current.Log.Warn("pin copy: " + ex.Message); }
     }

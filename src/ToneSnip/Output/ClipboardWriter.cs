@@ -21,9 +21,6 @@ public static partial class ClipboardWriter
     private const uint GmemMoveable = 0x0002, CfDibV5 = 17;
 
     private static readonly object QueueGate = new();
-    /// <summary>Held for one whole open-to-close transaction, so a write made directly (the snip's own copy, the
-    /// editor's save) waits for one in flight rather than failing to open the clipboard it holds.</summary>
-    private static readonly object WriteGate = new();
     /// <summary>The last write queued by <see cref="Enqueue"/>; the next one runs after it. Under
     /// <see cref="QueueGate"/>.</summary>
     private static Task _tail = Task.CompletedTask;
@@ -32,10 +29,11 @@ public static partial class ClipboardWriter
     /// Runs <paramref name="write"/> on the thread pool after every write queued before it has finished, so writes
     /// started in one order land on the clipboard in that order. Each write waits up to half a second for a clipboard
     /// another app holds, so two started close together on separate tasks could otherwise land the wrong way round,
-    /// leaving the older text or picture on the clipboard. The returned task carries this write's own failure; one
-    /// write failing does not stop the next.
+    /// leaving the older text or picture on the clipboard. Every write goes through here, so one transaction never
+    /// meets another of this process's. The returned task carries this write's own failure; one write failing does not
+    /// stop the next.
     /// </summary>
-    public static Task Enqueue(Action write)
+    private static Task Enqueue(Action write)
     {
         lock (QueueGate)
         {
@@ -57,21 +55,67 @@ public static partial class ClipboardWriter
     /// <summary><see cref="SetText"/> through <see cref="Enqueue"/>.</summary>
     public static Task SetTextQueued(string text, Core.Diagnostics.ILog? log = null) => Enqueue(() => SetText(text, log));
 
+    /// <summary><see cref="Set"/> through <see cref="Enqueue"/>. Any thread.</summary>
+    public static Task SetQueued(BgraImage image, byte[] png, Core.Diagnostics.ILog? log = null, byte[]? hdrJxr = null)
+        => Enqueue(() => Set(image, png, log, hdrJxr));
+
     /// <summary>
-    /// Writes both formats, and <paramref name="hdrJxr"/> under <see cref="HdrFormat"/> when given. Callable from any
-    /// thread: the Win32 clipboard needs only its open/close pair on one thread. If the PNG or HDR format fails after the
-    /// DIB succeeded, that is logged rather than thrown.
+    /// <see cref="Set"/> through <see cref="Enqueue"/>, for a picture read or decoded in its turn on the pool (a Recent
+    /// row, a pin's PNG). False, with the clipboard untouched, when <paramref name="content"/> has nothing to copy.
+    /// </summary>
+    public static async Task<bool> SetQueued(Func<(BgraImage Image, byte[] Png, byte[]? Jxr)?> content, Core.Diagnostics.ILog? log = null)
+    {
+        bool set = false;
+        await Enqueue(() =>
+        {
+            if (content() is not { } c) return;
+            Set(c.Image, c.Png, log, c.Jxr);
+            set = true;
+        });
+        return set;
+    }
+
+    /// <summary>
+    /// Writes both formats, and <paramref name="hdrJxr"/> under <see cref="HdrFormat"/> when given, from a pool thread
+    /// in <see cref="Enqueue"/>'s queue: the Win32 clipboard needs only its open/close pair on one thread. If the PNG or
+    /// HDR format fails after the DIB succeeded, that is logged rather than thrown.
     /// <para>The HDR copy is rendered now, not on request (delayed rendering): a request can come at any time until
     /// the clipboard changes, so the snip's half-float crops, several times the JPEG XR's size, would have to be kept
     /// until then. Written now, the caller drops its bytes at once and the clipboard's copy leaves this process as the
     /// other formats' do.</para>
     /// </summary>
-    public static void Set(BgraImage image, byte[] png, Core.Diagnostics.ILog? log = null, byte[]? hdrJxr = null)
+    private static void Set(BgraImage image, byte[] png, Core.Diagnostics.ILog? log, byte[]? hdrJxr) => Transaction(log, handed =>
     {
-        lock (WriteGate) SetLocked(image, png, log, hdrJxr);
-    }
+        // Written directly into the clipboard's memory, avoiding another full-size managed copy.
+        handed.Add(Put(CfDibV5, DibV5Header + image.Width * 4L * image.Height, dest => WriteDibV5(image, dest)));
+        try { handed.Add(Put(RegisterClipboardFormatW("PNG"), png.Length, dest => png.CopyTo(dest))); }
+        catch (Exception e) { log?.Warn("clipboard: the PNG format was not added, the bitmap is there: " + e.Message); }
+        if (hdrJxr != null)
+        {
+            try { handed.Add(Put(RegisterClipboardFormatW(HdrFormat), hdrJxr.Length, dest => hdrJxr.CopyTo(dest))); }
+            catch (Exception e) { log?.Warn("clipboard: the HDR format was not added, the SDR formats are there: " + e.Message); }
+        }
+    });
 
-    private static void SetLocked(BgraImage image, byte[] png, Core.Diagnostics.ILog? log, byte[]? hdrJxr)
+    /// <summary>Puts plain text (CF_UNICODETEXT) on the clipboard: "Copy text" and the colour picker. In
+    /// <see cref="Enqueue"/>'s queue.</summary>
+    private static void SetText(string text, Core.Diagnostics.ILog? log) => Transaction(log, handed =>
+    {
+        // UTF-16 with its terminating null, as CF_UNICODETEXT requires.
+        handed.Add(Put(CfUnicodeText, (text.Length + 1) * 2L, dest =>
+        {
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(text.AsSpan()).CopyTo(dest);
+            dest[^2..].Clear();
+        }));
+    });
+
+    /// <summary>
+    /// One clipboard write: opens the clipboard (retrying for half a second while another app holds it), empties it,
+    /// lets <paramref name="fill"/> hand over its formats (collecting each handle it hands over), closes it, and then
+    /// releases this process's copies of them (<see cref="ReleaseLocalCopiesAsync"/>). A throw from
+    /// <paramref name="fill"/> still closes the clipboard, and is rethrown.
+    /// </summary>
+    private static void Transaction(Core.Diagnostics.ILog? log, Action<List<IntPtr>> fill)
     {
         bool open = false;
         for (int i = 0; i < 10 && !(open = OpenClipboard(IntPtr.Zero)); i++) Thread.Sleep(50);
@@ -80,41 +124,7 @@ public static partial class ClipboardWriter
         try
         {
             EmptyClipboard();
-            // Written directly into the clipboard's memory, avoiding another full-size managed copy.
-            handed.Add(Put(CfDibV5, DibV5Header + image.Width * 4L * image.Height, dest => WriteDibV5(image, dest)));
-            try { handed.Add(Put(RegisterClipboardFormatW("PNG"), png.Length, dest => png.CopyTo(dest))); }
-            catch (Exception e) { log?.Warn("clipboard: the PNG format was not added, the bitmap is there: " + e.Message); }
-            if (hdrJxr != null)
-            {
-                try { handed.Add(Put(RegisterClipboardFormatW(HdrFormat), hdrJxr.Length, dest => hdrJxr.CopyTo(dest))); }
-                catch (Exception e) { log?.Warn("clipboard: the HDR format was not added, the SDR formats are there: " + e.Message); }
-            }
-        }
-        finally { CloseClipboard(); }
-        _ = ReleaseLocalCopiesAsync(handed, log);
-    }
-
-    /// <summary>Puts plain text (CF_UNICODETEXT) on the clipboard: "Copy text" and the colour picker. Any thread.</summary>
-    public static void SetText(string text, Core.Diagnostics.ILog? log = null)
-    {
-        lock (WriteGate) SetTextLocked(text, log);
-    }
-
-    private static void SetTextLocked(string text, Core.Diagnostics.ILog? log)
-    {
-        bool open = false;
-        for (int i = 0; i < 10 && !(open = OpenClipboard(IntPtr.Zero)); i++) Thread.Sleep(50);
-        if (!open) throw new InvalidOperationException("clipboard is busy");
-        var handed = new List<IntPtr>(1);
-        try
-        {
-            EmptyClipboard();
-            // UTF-16 with its terminating null, as CF_UNICODETEXT requires.
-            handed.Add(Put(CfUnicodeText, (text.Length + 1) * 2L, dest =>
-            {
-                System.Runtime.InteropServices.MemoryMarshal.AsBytes(text.AsSpan()).CopyTo(dest);
-                dest[^2..].Clear();
-            }));
+            fill(handed);
         }
         finally { CloseClipboard(); }
         _ = ReleaseLocalCopiesAsync(handed, log);

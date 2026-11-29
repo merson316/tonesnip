@@ -134,7 +134,7 @@ public sealed partial class ViewerWindow
                 if (hdr) jxr = HdrOutput.EncodeForClipboard(result, img, settings, accent, App.Current.Log);
                 return Bitmaps.EncodePng(img);
             });
-            await ClipboardWriter.Enqueue(() => ClipboardWriter.Set(img, png, App.Current.Log, jxr));
+            await ClipboardWriter.SetQueued(img, png, App.Current.Log, jxr);
         }
         catch (Exception ex) { App.Current.Log.Warn("viewer copy: " + ex.Message); }
     }
@@ -239,9 +239,10 @@ public sealed partial class ViewerWindow
     /// <paramref name="work"/> should use only the private image <see cref="Output"/> rendered, not the surface's
     /// buffers.
     /// </summary>
-    private async Task<T> RunEncode<T>(Func<T> work)
+    private Task<T> RunEncode<T>(Func<T> work) => Tracked(Task.Run(work));
+
+    private async Task<T> Tracked<T>(Task<T> task)
     {
-        Task<T> task = Task.Run(work);
         // WritesPending holds a continuation rather than the task, so waiters only learn that writing stopped and a
         // faulted encode does not re-throw into them. The caller below still sees the real exception.
         Task gate = task.ContinueWith(static _ => { }, TaskScheduler.Default);
@@ -250,8 +251,9 @@ public sealed partial class ViewerWindow
         finally { if (ReferenceEquals(_encode, gate)) _encode = null; }
     }
 
-    /// <summary>The same, for a write with no result to hand back (Save as's SDR branch).</summary>
-    private Task<object?> RunEncode(Action work) => RunEncode<object?>(() => { work(); return null; });
+    /// <summary>The same, for a write with no result to hand back that may await (Save's clipboard write, queued
+    /// behind any other).</summary>
+    private Task<object?> RunEncode(Func<Task> work) => Tracked(Task.Run(async () => { await work(); return (object?)null; }));
 
     /// <summary>
     /// Starts the sidecar write on the thread pool from the rendered SDR pixels and the result snapshot
@@ -363,13 +365,13 @@ public sealed partial class ViewerWindow
             int quality = App.Current.Settings.JpegQuality;
             // The encode runs off the UI thread; everything after this await is the UI-thread tail.
             byte[]? png = null;
-            await RunEncode(() =>
+            await RunEncode(async () =>
             {
                 png = !jpeg || clip ? Bitmaps.EncodePng(img) : null;   // a JPEG save with no clipboard needs no PNG at all
                 // A JPEG goes straight into the file, as ImageSaver writes a snip's: nothing else reads its bytes.
                 if (jpeg) Bitmaps.ReplaceJpeg(img, quality, path);
                 else File.WriteAllBytes(path, png!);
-                if (clip) ClipboardWriter.Set(img, png!, App.Current.Log);
+                if (clip) await ClipboardWriter.SetQueued(img, png!, App.Current.Log);
             });
             // The file is written, so the Save has succeeded even if the window has since closed; only the lines that
             // touch elements are guarded.
@@ -546,6 +548,7 @@ public sealed partial class ViewerWindow
                 png = jpeg ? null : Bitmaps.EncodePng(img);
                 if (jpeg) Bitmaps.ReplaceJpeg(img, quality, path);   // the picker may have chosen a file to replace
                 else File.WriteAllBytes(path, png!);
+                return Task.CompletedTask;
             });
             // The file is written, so the Save as has succeeded and its history row must be recorded even if the window
             // has closed; only the lines that touch elements are guarded.

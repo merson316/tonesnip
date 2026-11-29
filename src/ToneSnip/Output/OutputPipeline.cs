@@ -51,7 +51,7 @@ public sealed class OutputPipeline(Func<SnipSettings> settings, ILog log)
     }
 
     /// <summary>Everything that encodes or touches the disk or the clipboard. Thread pool.</summary>
-    private (BgraImage Image, byte[]? Png) Write(CaptureResult result, SnipSettings s, uint accent)
+    private async Task<(BgraImage Image, byte[]? Png)> Write(CaptureResult result, SnipSettings s, uint accent)
     {
         BgraImage img = result.Rendered(accent);
         byte[]? png = null;
@@ -62,7 +62,8 @@ public sealed class OutputPipeline(Func<SnipSettings> settings, ILog log)
         {
             // Encoded before the clipboard is opened, so another app is never kept waiting on the encode.
             byte[]? jxr = CopiesHdr(s) && result.Crops.Count > 0 ? HdrOutput.EncodeForClipboard(result, img, s, accent, log) : null;
-            try { ClipboardWriter.Set(img, png, log, jxr); result.Copied = true; log.Debug($"clipboard: {img.Width}x{img.Height}{(jxr != null ? $", HDR {jxr.Length / 1024} KB" : "")}"); } catch (Exception e) { log.Error("clipboard: " + e.Message); }
+            // In the clipboard's queue, so it lands after any copy started before it (a Recent row, an editor).
+            try { await ClipboardWriter.SetQueued(img, png, log, jxr); result.Copied = true; log.Debug($"clipboard: {img.Width}x{img.Height}{(jxr != null ? $", HDR {jxr.Length / 1024} KB" : "")}"); } catch (Exception e) { log.Error("clipboard: " + e.Message); }
             DebugHooks.MemoryMark("after clipboard");
         }
         if (s.AutoSave)

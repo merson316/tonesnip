@@ -523,14 +523,7 @@ public sealed partial class HistoryFlyout : PopupWindow
         try
         {
             HistoryItem item = r.Item;
-            bool copied = false;
-            await ClipboardWriter.Enqueue(() =>
-            {
-                bool hdr = OutputPipeline.CopiesHdr(App.Current.Settings);
-                if (App.Current.History.LoadForCopy(item, hdr) is not { } loaded) return;
-                ClipboardWriter.Set(loaded.Image, loaded.Png, App.Current.Log, loaded.Jxr);
-                copied = true;
-            });
+            bool copied = await ClipboardWriter.SetQueued(() => App.Current.History.LoadForCopy(item, OutputPipeline.CopiesHdr(App.Current.Settings)), App.Current.Log);
             if (!copied) Unreadable(item);
         }
         catch (Exception ex) { App.Current.Log.Warn("history copy: " + ex.Message); }
