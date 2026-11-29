@@ -174,6 +174,7 @@ internal static class MemTest
         if (track != null)
             foreach (OverlayWindow w in session.WindowsForHarness) track.Add(($"OverlayWindow {w.Hwnd:X}", new WeakReference<object>(w)));
         await Settle();
+        Report("overlay up");
         session.Finish(Overlay.OverlayOutcome.Cancelled);   // what Escape does
         await shown;
         await Settle();

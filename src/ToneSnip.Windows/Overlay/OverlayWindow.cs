@@ -19,6 +19,13 @@ namespace ToneSnip.Windows.Overlay;
 /// complex region (the guide lines of <see cref="FrameStyle.Guides"/> are monitor-long strips whose bounding box would
 /// be the whole monitor).
 /// </para>
+/// <para>
+/// The double buffer is a band of <see cref="BandRows"/> rows the width of the monitor, not the whole monitor (a
+/// 3440 x 1440 buffer is 20 MB; its band is 3.5 MB). A paint runs once per band its update area reaches, top to
+/// bottom, and blits each band before the next one is painted. The helpers keep monitor-local coordinates: the byte
+/// writes get a base pointer that puts the band's first row at its monitor row (every write is limited to a clip that
+/// lies inside the band), and the GDI drawing gets a viewport origin that does the same.
+/// </para>
 /// </summary>
 public sealed class OverlayWindow : IDisposable
 {
@@ -36,7 +43,7 @@ public sealed class OverlayWindow : IDisposable
     private readonly ILog? _log;
     private readonly GCHandle _framePin;
     private readonly IntPtr _memDc, _dib, _bits, _oldBitmap;
-    private readonly IntPtr _penLasso, _pillBrush, _accentBrush, _keylineBrush, _updateRgn;
+    private readonly IntPtr _penLasso, _pillBrush, _accentBrush, _keylineBrush, _updateRgn, _bandRgn;
     private readonly IntPtr _font, _chipFont;
     /// <summary>The selection frame the user picked, read once: a snip keeps its look even if Settings changes mid-snip.</summary>
     private readonly FrameStyle _style;
@@ -52,6 +59,23 @@ public sealed class OverlayWindow : IDisposable
     private const int MaxRegionRects = 512, RegionHeaderBytes = 32;
     private readonly byte[] _regionData = new byte[RegionHeaderBytes + MaxRegionRects * 16];
     private readonly IntRect[] _paintRects = new IntRect[MaxRegionRects];
+    /// <summary>The update rectangles cut to the band being painted.</summary>
+    private readonly IntRect[] _bandRects = new IntRect[MaxRegionRects];
+
+    /// <summary>
+    /// The double buffer's height in rows. A multiple of 8 so every band starts on a multiple of 8, where GDI+'s 8 x 8
+    /// hatch brushes (the in-progress redaction) line up as they would over the whole monitor.
+    /// </summary>
+    internal const int BandRows = 256;
+    /// <summary>This window's band height: <see cref="BandRows"/>, or the monitor's height when that is less (then
+    /// there is one band and it starts at row 0).</summary>
+    private readonly int _bandRows;
+#if TONESNIP_HARNESS
+    /// <summary>Overrides <see cref="BandRows"/> for the windows created after it is set (the harness's drag bench).</summary>
+    internal static int? HarnessBandRows;
+    /// <summary>Called after each paint that drew, with how long it took in stopwatch ticks.</summary>
+    internal static Action<long>? HarnessPainted;
+#endif
 
     // Annotated copy of the frozen frame, allocated when a document first exists and then patched in place. Taken from
     // `backBuffer` when the host has a pool, so a full-monitor buffer is not allocated per snip.
@@ -80,17 +104,27 @@ public sealed class OverlayWindow : IDisposable
     /// <param name="backBuffer">Width and height in, an annotated back buffer of that size out. Null allocates one per
     /// window instead.</param>
     public OverlayWindow(IntRect bounds, BgraImage frame, IOverlayHost host, ILog? log = null, Func<int, int, BgraImage>? backBuffer = null)
+#if TONESNIP_HARNESS
+        : this(bounds, frame, host, log, backBuffer, HarnessBandRows ?? BandRows) { }
+#else
+        : this(bounds, frame, host, log, backBuffer, BandRows) { }
+#endif
+
+    /// <param name="bandRows">The double buffer's height; tests compare a whole-monitor band with short ones.</param>
+    internal OverlayWindow(IntRect bounds, BgraImage frame, IOverlayHost host, ILog? log, Func<int, int, BgraImage>? backBuffer, int bandRows)
     {
         if (frame.Width != bounds.Width || frame.Height != bounds.Height)
             throw new ArgumentException($"frame {frame.Width}x{frame.Height} does not match the monitor {bounds}", nameof(frame));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bandRows);
         _bounds = bounds; _frame = frame; _host = host; _log = log; _backBuffer = backBuffer;
+        _bandRows = Math.Min(bandRows, bounds.Height);
         _framePin = GCHandle.Alloc(frame.Data, GCHandleType.Pinned);
 
         IntPtr screen = User32.GetDC(IntPtr.Zero);
         try
         {
             _memDc = Gdi32.CreateCompatibleDC(screen);
-            _dib = Gdi32.CreateTopDownDib(screen, bounds.Width, bounds.Height, out _bits);
+            _dib = Gdi32.CreateTopDownDib(screen, bounds.Width, _bandRows, out _bits);
         }
         finally { _ = User32.ReleaseDC(IntPtr.Zero, screen); }
         if (_memDc == IntPtr.Zero || _dib == IntPtr.Zero) { Release(); throw new InvalidOperationException("overlay: could not create the double buffer"); }
@@ -101,6 +135,7 @@ public sealed class OverlayWindow : IDisposable
         _accentBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(host.FrameAccent));
         _keylineBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(0xFF000000));
         _updateRgn = Gdi32.CreateRectRgn(0, 0, 0, 0);
+        _bandRgn = Gdi32.CreateRectRgn(0, 0, 0, 0);
         _style = host.FrameStyle;
 
         try
@@ -281,6 +316,9 @@ public sealed class OverlayWindow : IDisposable
 
     private void OnPaint()
     {
+#if TONESNIP_HARNESS
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         int rects = UpdateRects();   // before BeginPaint, which validates the region
         IntPtr dc = User32.BeginPaint(Hwnd, out User32.PaintStruct ps);
         if (dc == IntPtr.Zero) return;   // no DC, no paint — and EndPaint is only owed after a BeginPaint that worked
@@ -289,34 +327,116 @@ public sealed class OverlayWindow : IDisposable
         {
             bool region = rects > 0;   // _updateRgn holds exactly the rectangles read into _paintRects
             if (rects == 0) _paintRects[rects++] = IntRect.FromLtrb(ps.Paint.Left, ps.Paint.Top, ps.Paint.Right, ps.Paint.Bottom);
-            int clips = 0;
-            for (int i = 0; i < rects; i++)
-            {
-                IntRect clip = _paintRects[i].Intersect(Local);
-                if (!clip.IsEmpty) _paintRects[clips++] = clip;
-            }
-            if (clips > 0)
-            {
-                // The rectangles are disjoint, so each pixel is painted by exactly one of them. The chrome is drawn once
-                // over all of them between the two passes, rather than through a GDI+ graphics per rectangle.
-                for (int i = 0; i < clips; i++) PaintUnder(_paintRects[i]);
-                if (_host.Annotating && _host.HasDocument)
-                {
-                    // Clipped to the update region itself when it was read, so the chrome lands only where the second
-                    // pass blits; otherwise to the one rectangle there is.
-                    if (region) _ = Gdi32.SelectClipRgn(_memDc, _updateRgn);
-                    else ClipTo(_paintRects[0]);
-                    _host.DrawChrome(_memDc, _bounds);
-                }
-                for (int i = 0; i < clips; i++) PaintOver(dc, _paintRects[i]);
-                drew = true;
-            }
+            drew = Paint(dc, rects, region);
         }
         finally { User32.EndPaint(Hwnd, ref ps); }
+#if TONESNIP_HARNESS
+        if (drew) HarnessPainted?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
+#endif
         // "Overlay shown" means pixels reached the screen, so an empty update rectangle does not count as the first paint.
         if (!drew || _painted) return;
         _painted = true;
         _host.OnFirstPaint();
+    }
+
+    /// <summary>
+    /// Paints the first <paramref name="rects"/> of <see cref="_paintRects"/> (disjoint, monitor-local) onto
+    /// <paramref name="dc"/>, a band of rows at a time; false when none of them is on the monitor.
+    /// <paramref name="region"/>: <see cref="_updateRgn"/> holds exactly those rectangles, to clip the chrome to.
+    /// </summary>
+    private unsafe bool Paint(IntPtr dc, int rects, bool region)
+    {
+        int clips = 0, top = int.MaxValue, bottom = int.MinValue;
+        for (int i = 0; i < rects; i++)
+        {
+            IntRect clip = _paintRects[i].Intersect(Local);
+            if (clip.IsEmpty) continue;
+            _paintRects[clips++] = clip;
+            top = Math.Min(top, clip.Top);
+            bottom = Math.Max(bottom, clip.Bottom);
+        }
+        if (clips == 0) return false;
+
+        bool chrome = _host.Annotating && _host.HasDocument;
+        long stride = (long)_bounds.Width * 4;
+        // Band tops are multiples of 8 (see BandRows); a single whole-monitor band starts at row 0.
+        int first = _bandRows >= _bounds.Height ? 0 : top & ~7;
+        for (int bandTop = first; bandTop < bottom; bandTop += _bandRows)
+        {
+            var band = new IntRect(0, bandTop, _bounds.Width, Math.Min(_bandRows, _bounds.Height - bandTop));
+            int n = 0;
+            for (int i = 0; i < clips; i++)
+            {
+                IntRect clip = _paintRects[i].Intersect(band);
+                if (!clip.IsEmpty) _bandRects[n++] = clip;
+            }
+            if (n == 0) continue;
+
+            // The band's first row stands at monitor row bandTop, for the byte writes and the GDI drawing alike. Writes
+            // through this base are only memory-safe inside the band: every one is limited to a clip within it. GDI
+            // batches its drawing, so the previous band's blit is completed before its origin and bytes change.
+            byte* bits = (byte*)_bits - bandTop * stride;
+            Gdi32.GdiFlush();
+            _ = Gdi32.SetViewportOrgEx(_memDc, 0, -bandTop, IntPtr.Zero);
+
+            // The rectangles are disjoint, so each pixel is painted by exactly one of them. The chrome is drawn once per
+            // band over all of them between the two passes, rather than through a GDI+ graphics per rectangle.
+            for (int i = 0; i < n; i++) PaintUnder(bits, _bandRects[i]);
+            if (chrome) DrawChrome(band, region);
+            for (int i = 0; i < n; i++) PaintOver(dc, bits, _bandRects[i]);
+        }
+        Gdi32.GdiFlush();   // the last blit, before the origin goes back
+        _ = Gdi32.SetViewportOrgEx(_memDc, 0, 0, IntPtr.Zero);
+        return true;
+    }
+
+    /// <summary>
+    /// The host's chrome for one band. GDI+ is not trusted to follow the viewport origin, so the chrome draws with the
+    /// origin at (0, 0) and a monitor rectangle moved down by the band's top, which puts monitor row bandTop at the
+    /// band's first row (the host uses the rectangle only to turn screen pixels into the buffer's). Its clip is a
+    /// region in device coordinates: the update region when it was read (so the chrome lands only where the second
+    /// pass blits) or the one rectangle there is, cut to the band and moved up by its top.
+    /// </summary>
+    private void DrawChrome(IntRect band, bool region)
+    {
+        if (region)
+        {
+            _ = Gdi32.SetRectRgn(_bandRgn, band.Left, band.Top, band.Right, band.Bottom);
+            _ = Gdi32.CombineRgn(_bandRgn, _bandRgn, _updateRgn, Gdi32.RgnAnd);
+        }
+        else
+        {
+            IntRect only = _paintRects[0].Intersect(band);
+            _ = Gdi32.SetRectRgn(_bandRgn, only.Left, only.Top, only.Right, only.Bottom);
+        }
+        _ = Gdi32.OffsetRgn(_bandRgn, 0, -band.Top);
+        _ = Gdi32.SelectClipRgn(_memDc, _bandRgn);   // copies the region
+        Gdi32.GdiFlush();
+        _ = Gdi32.SetViewportOrgEx(_memDc, 0, 0, IntPtr.Zero);
+        _host.DrawChrome(_memDc, new IntRect(_bounds.Left, _bounds.Top + band.Top, _bounds.Width, _bounds.Height));
+        Gdi32.GdiFlush();
+        _ = Gdi32.SetViewportOrgEx(_memDc, 0, -band.Top, IntPtr.Zero);
+    }
+
+    /// <summary>
+    /// Paints <paramref name="rects"/> (disjoint, monitor-local) onto <paramref name="dc"/> as a WM_PAINT for them
+    /// would: through the update region when there are several. For the tests that compare band heights.
+    /// </summary>
+    internal bool PaintTo(IntPtr dc, ReadOnlySpan<IntRect> rects)
+    {
+        if (rects.Length == 0 || rects.Length > MaxRegionRects) throw new ArgumentOutOfRangeException(nameof(rects));
+        rects.CopyTo(_paintRects);
+        bool region = rects.Length > 1;
+        if (region)
+        {
+            _ = Gdi32.SetRectRgn(_updateRgn, 0, 0, 0, 0);
+            foreach (IntRect r in rects)
+            {
+                _ = Gdi32.SetRectRgn(_bandRgn, r.Left, r.Top, r.Right, r.Bottom);
+                _ = Gdi32.CombineRgn(_updateRgn, _updateRgn, _bandRgn, Gdi32.RgnOr);
+            }
+        }
+        return Paint(dc, rects.Length, region);
     }
 
     /// <summary>
@@ -342,7 +462,8 @@ public sealed class OverlayWindow : IDisposable
         }
     }
 
-    /// <summary>Clips the double buffer's GDI and GDI+ drawing to one rectangle.</summary>
+    /// <summary>Clips the double buffer's GDI drawing to one rectangle, given in logical (monitor-local) coordinates,
+    /// which the band's viewport origin maps onto the band.</summary>
     private void ClipTo(IntRect clip)
     {
         _ = Gdi32.SelectClipRgn(_memDc, IntPtr.Zero);
@@ -353,14 +474,14 @@ public sealed class OverlayWindow : IDisposable
     /// still shows (and saves) what was drawn; only the live chrome belongs to the annotating state.</summary>
     private unsafe byte* Source => (byte*)(_host.HasDocument && _backValid && _back != null ? _backPin : _framePin).AddrOfPinnedObject();
 
-    /// <summary>What lies under the chrome in one rectangle: the frame, the dim and the selection frame.</summary>
-    private unsafe void PaintUnder(IntRect clip)
+    /// <summary>What lies under the chrome in one rectangle: the frame, the dim and the selection frame.
+    /// <paramref name="bits"/> is the band's base (see <see cref="Paint"/>); <paramref name="clip"/> lies inside the band.</summary>
+    private unsafe void PaintUnder(byte* bits, IntRect clip)
     {
         int w = _bounds.Width, h = _bounds.Height;
 
         // GDI batches its drawing, so the previous paint's outline or pill could otherwise land on top of these bytes.
         Gdi32.GdiFlush();
-        byte* bits = (byte*)_bits;
         bool annotating = _host.Annotating && _host.HasDocument;
         Gdi.CopyRows(Source, bits, w, clip);
 
@@ -406,10 +527,9 @@ public sealed class OverlayWindow : IDisposable
     /// <summary>What lies over the chrome in one rectangle (the lasso and the cursor readout), then the blit. The
     /// in-progress shape and the handles, drawn between the two passes, go onto the double buffer, never into the
     /// back buffer.</summary>
-    private unsafe void PaintOver(IntPtr dc, IntRect clip)
+    private unsafe void PaintOver(IntPtr dc, byte* bits, IntRect clip)
     {
         ClipTo(clip);
-        byte* bits = (byte*)_bits;
         (int cx, int cy) = _host.Cursor;
         int lx = cx - _bounds.Left, ly = cy - _bounds.Top;
         bool readout = Readout(cx, cy);
@@ -432,6 +552,7 @@ public sealed class OverlayWindow : IDisposable
             else if (_host.PillText(_bounds) is string text) Pill(text, lx, ly);
         }
 
+        // The source is in logical coordinates, which the band's viewport origin maps onto its rows.
         Gdi32.BitBlt(dc, clip.Left, clip.Top, clip.Width, clip.Height, _memDc, clip.Left, clip.Top, Gdi32.SrcCopy);
     }
 
@@ -440,7 +561,8 @@ public sealed class OverlayWindow : IDisposable
 
     // The frames below take the selection in monitor-local pixels, write the frame's lines straight into the bytes
     // (so they read over dark and bright content alike, with no GDI object), and are called with the DC already
-    // clipped to `clip`.
+    // clipped to `clip`. Every byte write is cut to `clip` (by the caller or by TintRing/ShadeRing): `bits` is a band's
+    // base, and a write outside the band's rows would land outside the buffer.
 
     /// <summary>Normal, the 1.0.1 outline: a white line on the selection's edge pixels inside a black one just outside
     /// them, 1 px at any scaling. The size is in the cursor pill.</summary>
@@ -653,7 +775,7 @@ public sealed class OverlayWindow : IDisposable
     private void Release()
     {
         if (_memDc != IntPtr.Zero && _oldBitmap != IntPtr.Zero) Gdi32.SelectObject(_memDc, _oldBitmap);
-        foreach (IntPtr h in new[] { _dib, _penLasso, _pillBrush, _accentBrush, _keylineBrush, _updateRgn, _font, _chipFont })
+        foreach (IntPtr h in new[] { _dib, _penLasso, _pillBrush, _accentBrush, _keylineBrush, _updateRgn, _bandRgn, _font, _chipFont })
             if (h != IntPtr.Zero) Gdi32.DeleteObject(h);
         if (_memDc != IntPtr.Zero) Gdi32.DeleteDC(_memDc);
         if (_framePin.IsAllocated) _framePin.Free();

@@ -80,7 +80,12 @@ public interface IOverlayHost
     /// </summary>
     IntRect RenderShapes(BgraImage baseImg, IntRect monitor, BgraImage target, IntRect? dirty);
 
-    /// <summary>Paints the in-progress shape, the handles and the crop marquee straight onto the overlay's device context.</summary>
+    /// <summary>
+    /// Paints the in-progress shape, the handles and the crop marquee straight onto the overlay's device context, clipped
+    /// to its clip region. The window paints a band of rows at a time, so this runs once per band a paint reaches, and
+    /// <paramref name="monitor"/> is then the monitor moved down by the band's top: use it only to turn screen pixels
+    /// into the context's (screen x - Left, screen y - Top), not as the monitor's bounds.
+    /// </summary>
     void DrawChrome(IntPtr hdc, IntRect monitor);
 
     /// <summary>Clipping stripes over the annotated buffer, when they are on: (back buffer, monitor, painted area).</summary>

@@ -4,6 +4,7 @@ using ToneSnip.Core.Annotate;
 using ToneSnip.Core.Capture;
 using ToneSnip.Core.Geometry;
 using ToneSnip.Core.Imaging;
+using ToneSnip.Windows.Overlay;
 using Microsoft.UI.Dispatching;
 
 namespace ToneSnip.App;
@@ -85,6 +86,8 @@ internal static partial class Screenshots
         var frame = TextImage(_primary.Width, _primary.Height);
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _primary.Left, _primary.Top, _primary.Width, _primary.Height, false, 80f, 80f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, null, frame) };
+        // TONESNIP_BAND_ROWS compares double-buffer band heights (OverlayWindow.BandRows) in one build.
+        if (int.TryParse(Environment.GetEnvironmentVariable("TONESNIP_BAND_ROWS"), out int bandRows) && bandRows > 0) OverlayWindow.HarnessBandRows = bandRows;
         var session = new Overlay.OverlaySession(outputs, app.Grabber, _primary, SnipMode.Rectangle, app.Settings with { AfterSelect = "save" }, app.Log);
         Task<Overlay.OverlayOutcome> done = session.Show();
         var lines = new List<string>();
@@ -108,8 +111,9 @@ internal static partial class Screenshots
                 else session.OnMouseUp(x, y);
             }
             int paints = 0;
-            void Hook(Action? a) => Overlay.OverlaySession.HarnessChromePainted = a == null ? null : () => { paints++; a(); };
-            (int, int) Paints() => (paints, 0);
+            long paintTicks = 0;
+            void Hook(Action? a) => OverlayWindow.HarnessPainted = a == null ? null : ticks => { paints++; paintTicks += ticks; a(); };
+            (int, int) Paints() => (paints, (int)(paintTicks * 1000 / Stopwatch.Frequency));
             lines.Add(await DragRun("overlay rectangle", dq, edit.Doc, box.Id, Pointer, (ox + 41, oy + 50), (60, 30), Hook, Paints));
             lines.Add(await DragRun("overlay lens", dq, edit.Doc, mag.Id, Pointer, (ox + 560, oy + 175), (120, 20), Hook, Paints));
             lines.Add(await DragRun("overlay callout", dq, edit.Doc, mag.Id, Pointer, (ox + 180, oy + 127), (60, 20), Hook, Paints));

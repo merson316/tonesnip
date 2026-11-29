@@ -75,4 +75,11 @@ public static partial class Gdi32
     /// <summary>The region as an RGNDATA header plus RECTs; 0 when <paramref name="size"/> bytes are too few.</summary>
     [LibraryImport(Dll)] public static unsafe partial uint GetRegionData(IntPtr region, uint size, byte* data);
     [LibraryImport(Dll)] public static partial int IntersectClipRect(IntPtr dc, int left, int top, int right, int bottom);
+    [LibraryImport(Dll)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetRectRgn(IntPtr region, int left, int top, int right, int bottom);
+    /// <summary>Combines <paramref name="a"/> and <paramref name="b"/> into <paramref name="dst"/> (which may be either).</summary>
+    [LibraryImport(Dll)] public static partial int CombineRgn(IntPtr dst, IntPtr a, IntPtr b, int mode);
+    public const int RgnAnd = 1, RgnOr = 2;
+    [LibraryImport(Dll)] public static partial int OffsetRgn(IntPtr region, int x, int y);
+    /// <summary>Where logical (0, 0) lands on the device: GDI drawing then takes coordinates relative to that origin.</summary>
+    [LibraryImport(Dll)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetViewportOrgEx(IntPtr dc, int x, int y, IntPtr previous);
 }
