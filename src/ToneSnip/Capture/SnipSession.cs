@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using ToneSnip.App.Output;
-using ToneSnip.Core.Annotate;
 using ToneSnip.Core.Capture;
 using ToneSnip.Core.Config;
 using ToneSnip.Core.Diagnostics;
@@ -121,37 +120,27 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
                 : $"{mode}: grabbed {outputs.Count} monitor(s) in {Stopwatch.GetElapsedTime(grabStarted).TotalMilliseconds:F0} ms");
             DebugHooks.MemoryMark("after grab");
             IntRect desktop = outputs.Aggregate(IntRect.Empty, (r, o) => r.Union(o.Info.Bounds));
-            IntRect region;
-            IReadOnlyList<(int X, int Y)>? freeform = null;
-            AnnotationDoc? doc = null; float exposure = 1f; bool retonemap = false;
-            SnipAction action = SnipAction.Snip;
+            Overlay.OverlayOutcome picked;
             bool ofWindow = mode == SnipMode.ActiveWindow;
-            switch (mode)
+            if (SnipModes.IsInstant(mode)) picked = new(InstantRegion(mode, window, active, desktop), null);
+            else
             {
-                case SnipMode.FullScreenAll: region = desktop; break;
-                case SnipMode.ActiveWindow when window != null: region = window.Region; break;
-                case SnipMode.ActiveWindow:
-                    region = (active?.Bounds ?? desktop).Clamp(desktop);
-                    if (region.IsEmpty) region = desktop;
-                    break;
-                default:
-                    (region, freeform, doc, exposure, bool restarted, retonemap, action) = await SelectInteractively(mode, outputs, desktop);
-                    ofWindow = _selectedMode == SnipMode.Window;
-                    if (region.IsEmpty)
-                    {
-                        log.Info(restarted ? $"{mode}: restarted with a delay" : $"{mode}: cancelled after {sw.ElapsedMilliseconds} ms");
-                        return;
-                    }
-                    break;
+                (picked, bool restarted) = await SelectInteractively(mode, outputs, desktop);
+                ofWindow = _selectedMode == SnipMode.Window;
+                if (picked.Region.IsEmpty)
+                {
+                    log.Info(restarted ? $"{mode}: restarted with a delay" : $"{mode}: cancelled after {sw.ElapsedMilliseconds} ms");
+                    return;
+                }
             }
             DebugHooks.MemoryMark("after overlay");
             SnipSettings s = settings();
             List<CapturedOutput> frames = outputs;
             // Text and pins read only the tonemapped image, so no HDR crops are kept for them.
-            bool diverted = action != SnipAction.Snip && Divert != null;
+            bool diverted = picked.Action != SnipAction.Snip && Divert != null;
             CaptureResult result = await Task.Run(() =>
             {
-                CaptureResult built = CaptureResult.Build(frames, region, freeform, s, doc, exposure, retonemap, keepCrops: !diverted && output.UsesCrops(s));
+                CaptureResult built = CaptureResult.Build(frames, picked.Region, picked.Freeform, s, picked.Doc, picked.Exposure, picked.ExposurePreviewed, keepCrops: !diverted && output.UsesCrops(s));
                 // After the build, whose tonemap writes opaque pixels; the HDR file takes its alpha from this image. The
                 // result keeps them for the editor, whose exposure pass writes opaque pixels again.
                 built.ApplyCorners(window?.Corners);
@@ -163,8 +152,8 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
             // the graphics device.
             await Task.Run(() => FrameGrabber.Release(frames));
             DebugHooks.MemoryMark("after build");
-            log.Info($"{mode}: grab {tGrab} ms, region {region}, hdr={result.AnyHdr}, total {sw.ElapsedMilliseconds} ms, shapes={doc?.Shapes.Count ?? 0}, exposure={exposure:F2}{(diverted ? ", for " + action : "")}");
-            if (diverted) await Divert!(result, action);
+            log.Info($"{mode}: grab {tGrab} ms, region {picked.Region}, hdr={result.AnyHdr}, total {sw.ElapsedMilliseconds} ms, shapes={picked.Doc?.Shapes.Count ?? 0}, exposure={picked.Exposure:F2}{(diverted ? ", for " + picked.Action : "")}");
+            if (diverted) await Divert!(result, picked.Action);
             else await output.RunAsync(result);
         }
         catch (OperationCanceledException) { log.Info($"{mode}: countdown cancelled"); }
@@ -178,6 +167,16 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
             // A cancelled or failed snip frees its frames too; releasing twice is harmless.
             if (outputs is { } held) await Task.Run(() => FrameGrabber.Release(held));
         }
+    }
+
+    /// <summary>What an instant mode snips: every monitor, or the active window (the window grab's own region, or its
+    /// bounds cut from the grab of every monitor).</summary>
+    private static IntRect InstantRegion(SnipMode mode, WindowGrab? window, WindowInfo? active, IntRect desktop)
+    {
+        if (mode == SnipMode.FullScreenAll) return desktop;
+        if (window != null) return window.Region;
+        IntRect region = (active?.Bounds ?? desktop).Clamp(desktop);
+        return region.IsEmpty ? desktop : region;
     }
 
     /// <summary>A grab still running after this long is logged, so a stall shows up in the production log while it lasts.</summary>
@@ -304,7 +303,7 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
     /// returns is covered by a second, log-only timer started before it: it cannot end the snip (that needs the UI
     /// thread Show is holding), but the log then says where the snip stopped.</para>
     /// </summary>
-    private async Task<(IntRect, IReadOnlyList<(int X, int Y)>?, AnnotationDoc?, float, bool, bool, SnipAction)> SelectInteractively(SnipMode mode, List<CapturedOutput> outputs, IntRect desktop)
+    private async Task<(Overlay.OverlayOutcome Outcome, bool Restarted)> SelectInteractively(SnipMode mode, List<CapturedOutput> outputs, IntRect desktop)
     {
         long built = Stopwatch.GetTimestamp();
         bool painted = false;   // UI thread only
@@ -371,11 +370,11 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
             await Task.Run(() => FrameGrabber.Release(outputs));
             _last = 0;
             await RunCore(overlay.Mode, outcome.RestartWithDelay);
-            return (IntRect.Empty, null, null, 1f, true, false, SnipAction.Snip);
+            return (Overlay.OverlayOutcome.Cancelled, true);
         }
         // The mode can change in the overlay, so Recent is told the one the selection was made in.
         _selectedMode = overlay.Mode;
-        return (outcome.Region, outcome.Freeform, outcome.Doc, outcome.Exposure, false, outcome.ExposurePreviewed, outcome.Action);
+        return (outcome, false);
     }
 
     /// <summary>

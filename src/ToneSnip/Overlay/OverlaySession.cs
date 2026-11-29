@@ -760,7 +760,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
 
     /// <summary>The outcome for a finished selection, carrying the document and what the selection is for.</summary>
     private OverlayOutcome Outcome(IntRect region, IReadOnlyList<(int X, int Y)>? path)
-        => new(region, path, -1, Edit?.Doc, Edit?.Doc.Exposure ?? 1f) { Action = Then };
+        => new(region, path, -1, Edit?.Doc) { Action = Then };
 
     /// <summary>What the next selection is for: an ordinary snip, or armed from the toolbar (or T, P) to copy its text
     /// or pin it.</summary>
