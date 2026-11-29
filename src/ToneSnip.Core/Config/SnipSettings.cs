@@ -233,20 +233,27 @@ public sealed record SnipSettings
             if (Chord.TryParse(text, out Chord c)) return c.ToString();
             fixList.Add($"hotkeys.{name} '{text}' -> unbound"); return "";
         }
+        // The entry of allowed that value names, ignoring case, so the stored value is always the canonical spelling;
+        // anything else is noted and replaced by fallback.
+        string OneOf(string value, string[] allowed, string fallback, string name)
+        {
+            string? match = Array.Find(allowed, a => string.Equals(a, value, StringComparison.OrdinalIgnoreCase));
+            if (match != null) return match;
+            fixList.Add($"{name} '{value}' -> {fallback}");
+            return fallback;
+        }
         s = s with { Hotkeys = s.Hotkeys with
         {
             Region = FixChord(s.Hotkeys.Region, "region"), Window = FixChord(s.Hotkeys.Window, "window"),
             FullScreenAll = FixChord(s.Hotkeys.FullScreenAll, "fullScreenAll"), ActiveWindow = FixChord(s.Hotkeys.ActiveWindow, "activeWindow"),
             History = FixChord(s.Hotkeys.History, "history"),
         } };
-        if (!TonemapperFactory.Names.Contains(s.Tonemap.ToLowerInvariant())) { fixes.Add($"tonemap '{s.Tonemap}' -> desktop"); s = s with { Tonemap = "desktop" }; }
-        else s = s with { Tonemap = s.Tonemap.ToLowerInvariant() };
+        s = s with { Tonemap = OneOf(s.Tonemap, TonemapperFactory.Names, "desktop", "tonemap") };
         if (!(s.Exposure >= 0.01f && s.Exposure <= 16f)) { fixes.Add($"exposure {s.Exposure} -> clamped"); s = s with { Exposure = Math.Clamp(float.IsNaN(s.Exposure) ? 1f : s.Exposure, 0.01f, 16f) }; }
         if (!(s.Knee > 0f && s.Knee <= 1f)) { fixes.Add($"knee {s.Knee} -> clamped"); s = s with { Knee = Math.Clamp(float.IsNaN(s.Knee) ? 1f : s.Knee, 0.01f, 1f) }; }
         if (s.SdrWhiteNits is <= 0f) { fixes.Add("sdrWhiteNits <= 0 -> auto"); s = s with { SdrWhiteNits = null }; }
         if (s.PeakNits is <= 0f) { fixes.Add("peakNits <= 0 -> auto"); s = s with { PeakNits = null }; }
-        if (!Formats.Contains(s.Format.ToLowerInvariant())) { fixes.Add($"format '{s.Format}' -> png"); s = s with { Format = "png" }; }
-        else s = s with { Format = s.Format.ToLowerInvariant() };
+        s = s with { Format = OneOf(s.Format, Formats, "png", "format") };
         if (s.JpegQuality is < 1 or > 100) { fixes.Add($"jpegQuality {s.JpegQuality} -> clamped"); s = s with { JpegQuality = Math.Clamp(s.JpegQuality, 1, 100) }; }
         // SaveFolder is passed on as a raw path (explorer.exe, file saves), so anything that is not a safe absolute
         // path falls back to the default. Blank means "not set" and normalises without a note.
@@ -255,28 +262,25 @@ public sealed record SnipSettings
         else s = s with { SaveFolder = s.SaveFolder.Trim() };
         if (!HistoryLimits.Contains(s.HistoryLimit)) { int h = HistoryLimits.MinBy(x => Math.Abs(x - s.HistoryLimit)); fixes.Add($"historyLimit {s.HistoryLimit} -> {h}"); s = s with { HistoryLimit = h }; }
         if (!Delays.Contains(s.DefaultDelay)) { int d = Delays.MinBy(x => Math.Abs(x - s.DefaultDelay)); fixes.Add($"defaultDelay {s.DefaultDelay} -> {d}"); s = s with { DefaultDelay = d }; }
-        if (!Themes.Contains(s.Theme.ToLowerInvariant())) { fixes.Add($"theme '{s.Theme}' -> auto"); s = s with { Theme = "auto" }; }
-        else s = s with { Theme = s.Theme.ToLowerInvariant() };
-        if (!FlyoutLayouts.Contains(s.RecentFlyoutLayout.ToLowerInvariant())) { fixes.Add($"recentFlyoutLayout '{s.RecentFlyoutLayout}' -> row"); s = s with { RecentFlyoutLayout = "row" }; }
-        else s = s with { RecentFlyoutLayout = s.RecentFlyoutLayout.ToLowerInvariant() };
-        if (!SelectionFrames.Contains(s.SelectionFrame.ToLowerInvariant())) { fixes.Add($"selectionFrame '{s.SelectionFrame}' -> normal"); s = s with { SelectionFrame = "normal" }; }
-        else s = s with { SelectionFrame = s.SelectionFrame.ToLowerInvariant() };
-        if (!TrayIcons.Contains(s.TrayIcon.ToLowerInvariant())) { fixes.Add($"trayIcon '{s.TrayIcon}' -> mono"); s = s with { TrayIcon = "mono" }; }
-        else s = s with { TrayIcon = s.TrayIcon.ToLowerInvariant() };
-        if (!Notifications.Contains(s.Notification.ToLowerInvariant())) { fixes.Add($"notification '{s.Notification}' -> tonesnip"); s = s with { Notification = "tonesnip" }; }
-        else s = s with { Notification = s.Notification.ToLowerInvariant() };
-        if (!Extract.ColorText.Formats.Contains(s.ColorFormat.ToLowerInvariant())) { fixes.Add($"colorFormat '{s.ColorFormat}' -> hex"); s = s with { ColorFormat = "hex" }; }
-        else s = s with { ColorFormat = s.ColorFormat.ToLowerInvariant() };
-        string? after = AfterSelects.FirstOrDefault(a => string.Equals(a, s.AfterSelect, StringComparison.OrdinalIgnoreCase));
-        if (after == null) { fixes.Add($"afterSelect '{s.AfterSelect}' -> save"); s = s with { AfterSelect = "save" }; } else s = s with { AfterSelect = after };
-        AnnotateSettings an = s.Annotate ?? new AnnotateSettings();
+        s = s with
+        {
+            Theme = OneOf(s.Theme, Themes, "auto", "theme"),
+            RecentFlyoutLayout = OneOf(s.RecentFlyoutLayout, FlyoutLayouts, "row", "recentFlyoutLayout"),
+            SelectionFrame = OneOf(s.SelectionFrame, SelectionFrames, "normal", "selectionFrame"),
+            TrayIcon = OneOf(s.TrayIcon, TrayIcons, "mono", "trayIcon"),
+            Notification = OneOf(s.Notification, Notifications, "tonesnip", "notification"),
+            ColorFormat = OneOf(s.ColorFormat, Extract.ColorText.Formats, "hex", "colorFormat"),
+            AfterSelect = OneOf(s.AfterSelect, AfterSelects, "save", "afterSelect"),
+        };
+        // WithoutNulls has already replaced a null Annotate and Hdr.
+        AnnotateSettings an = s.Annotate;
         if (!ToneSnip.Core.Annotate.Style.Widths.Contains(an.Width)) an = an with { Width = 4 };
         if (!ToneSnip.Core.Annotate.Style.TextSizes.Contains(an.TextSize)) an = an with { TextSize = 20 };
         string? col = an.Colour;
-        bool isHex = col is { Length: 7 } && col[0] == '#' && uint.TryParse(col.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out _);
-        bool okColour = col == "accent" || isHex;
-        if (!okColour) an = an with { Colour = "accent" };
-        else if (isHex && uint.TryParse(col!.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out uint colRgb))
+        uint colRgb = 0;
+        bool isHex = col is { Length: 7 } && col[0] == '#' && uint.TryParse(col.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out colRgb);
+        if (col != "accent" && !isHex) an = an with { Colour = "accent" };
+        else if (isHex)
         {
             // A swatch from the legacy palette maps to the current swatch at the same index; custom colours are left alone.
             int legacyIndex = Array.FindIndex(ToneSnip.Core.Annotate.Style.LegacyPalette, c => (c & 0xFFFFFFu) == colRgb);
@@ -288,9 +292,7 @@ public sealed record SnipSettings
             }
         }
         s = s with { Annotate = an };
-        HdrSettings hd = s.Hdr ?? new HdrSettings();
-        string? hf = HdrFiles.FirstOrDefault(x => string.Equals(x, hd.File, StringComparison.OrdinalIgnoreCase));
-        if (hf == null) { fixes.Add($"hdr.file '{hd.File}' -> none"); hd = hd with { File = "none" }; } else hd = hd with { File = hf };
+        HdrSettings hd = s.Hdr with { File = OneOf(s.Hdr.File, HdrFiles, "none", "hdr.file") };
         if (hd.JxrQuality is < 1 or > 100) hd = hd with { JxrQuality = Math.Clamp(hd.JxrQuality, 1, 100) };
         s = s with { Hdr = hd };
         if (s.Version < 2) s = s with { Version = 2 };

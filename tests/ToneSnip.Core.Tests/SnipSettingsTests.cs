@@ -225,6 +225,36 @@ public sealed class SnipSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Every_named_choice_in_any_case_is_stored_in_its_canonical_spelling_without_a_note()
+    {
+        SnipSettings s = new SnipSettings
+        {
+            Tonemap = "HABLE", Format = "Jpeg", Theme = "DaRk", RecentFlyoutLayout = "GRID", SelectionFrame = "ViewFinder",
+            TrayIcon = "Accent", Notification = "WINDOWS", ColorFormat = "RGB", AfterSelect = "EDIT",
+            Hdr = new HdrSettings { File = "JXR" },
+        }.Sanitized(out List<string> fixes);
+        Assert.Empty(fixes);
+        Assert.Equal(("hable", "jpeg", "dark", "grid", "viewfinder"), (s.Tonemap, s.Format, s.Theme, s.RecentFlyoutLayout, s.SelectionFrame));
+        Assert.Equal(("accent", "windows", "rgb", "edit", "jxr"), (s.TrayIcon, s.Notification, s.ColorFormat, s.AfterSelect, s.Hdr.File));
+    }
+
+    [Fact]
+    public void Every_unknown_named_choice_falls_back_with_one_note_each_in_order()
+    {
+        new SnipSettings
+        {
+            Tonemap = "x", Format = "x", Theme = "x", RecentFlyoutLayout = "x", SelectionFrame = "x", TrayIcon = "x",
+            Notification = "x", ColorFormat = "x", AfterSelect = "x", Hdr = new HdrSettings { File = "x" },
+        }.Sanitized(out List<string> fixes);
+        Assert.Equal(new[]
+        {
+            "tonemap 'x' -> desktop", "format 'x' -> png", "theme 'x' -> auto", "recentFlyoutLayout 'x' -> row",
+            "selectionFrame 'x' -> normal", "trayIcon 'x' -> mono", "notification 'x' -> tonesnip", "colorFormat 'x' -> hex",
+            "afterSelect 'x' -> save", "hdr.file 'x' -> none",
+        }, fixes);
+    }
+
+    [Fact]
     public void Saving_a_style_keeps_the_settings_a_style_does_not_carry()
     {
         var cur = new AnnotateSettings { PrivacyMode = false, ClipToLasso = false };
