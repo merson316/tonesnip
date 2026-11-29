@@ -417,28 +417,37 @@ public partial class App : Application
     public void OpenViewer(CaptureResult r, bool annotate = false)
     {
         // One editor per snip, so two cannot save over each other.
-        if (_viewers.FirstOrDefault(v => v.Shows(r)) is { } open)
-        {
-            // Activate shows a minimized window but leaves it minimized.
-            if (open.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore();
-            open.Activate();
-            BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(open), "editor");
-            return;
-        }
+        if (_viewers.FirstOrDefault(v => v.Shows(r)) is { } open) { Present(open, "editor"); return; }
         var sw = Stopwatch.StartNew();
         var win = new Viewer.ViewerWindow(r, annotate);
         _viewers.Add(win);
-        void OnActivated(object s, WindowActivatedEventArgs e)
+        TimeFirstActivation(win, "editor opened", sw);
+        win.WhenClosed(() => _viewers.Remove(win));
+        Present(win, "editor");
+    }
+
+    /// <summary>Shows a top-level window this process opened or is re-showing, on top with the keyboard: restored if
+    /// minimized (Activate shows a minimized window but leaves it minimized), activated, and brought to the front
+    /// (<see cref="BringToFront"/>).</summary>
+    private void Present(Window window, string what)
+    {
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore();
+        window.Activate();
+        BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(window), what);
+    }
+
+    /// <summary>Logs <paramref name="label"/> with the time since <paramref name="sw"/> started, once, on the window's
+    /// first activation. Activated can fire twice before the first call returns, hence the flag;
+    /// <see cref="WindowLifetime.WhenActivated"/> drops the handler when the window closes.</summary>
+    private void TimeFirstActivation(Window window, string label, Stopwatch sw)
+    {
+        bool logged = false;
+        window.WhenActivated(_ =>
         {
-            win.Activated -= OnActivated;
-            Timing("editor opened", sw);
-        }
-        win.Activated += OnActivated;
-        // Detached on close too, in case the window never activated: a handler on Window.Activated that references
-        // the window keeps it alive (WindowLifetime).
-        win.WhenClosed(() => { win.Activated -= OnActivated; _viewers.Remove(win); });
-        win.Activate();
-        BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(win), "editor");
+            if (logged) return;
+            logged = true;
+            Timing(label, sw);
+        });
     }
 
     /// <summary>How long after a window is brought forward a foreground taken from it without any input is taken
@@ -483,18 +492,15 @@ public partial class App : Application
     /// <summary>Opens the settings window, or brings the open one to the front.</summary>
     public void ShowSettings()
     {
-        if (_settingsWindow is { } open) { open.Activate(); return; }
+        if (_settingsWindow is { } open) { Present(open, "settings"); return; }
         var sw = Stopwatch.StartNew();
         var win = new SettingsWindow();
         _settingsWindow = win;
-        void OnActivated(object s, WindowActivatedEventArgs e)
-        {
-            win.Activated -= OnActivated;
-            Timing("settings opened", sw);
-        }
-        win.Activated += OnActivated;
-        win.WhenClosed(() => { win.Activated -= OnActivated; if (_settingsWindow == win) _settingsWindow = null; _memory.ReleaseWhenIdle(); });
-        win.Activate();
+        TimeFirstActivation(win, "settings opened", sw);
+        win.WhenClosed(() => { if (_settingsWindow == win) _settingsWindow = null; _memory.ReleaseWhenIdle(); });
+        // Present rather than Activate alone: a bare relaunch forwarded from a second instance opens Settings here
+        // after the foreground right that launch carried has lapsed.
+        Present(win, "settings");
     }
 
     /// <summary>Opens the Recent snips flyout, or closes the open one.</summary>
@@ -506,16 +512,8 @@ public partial class App : Application
         var sw = Stopwatch.StartNew();
         var flyout = new Tray.HistoryFlyout();
         _flyout = flyout;
-        bool logged = false;   // Activated fires twice on this window before the removal below is seen
-        void OnActivated(object s, WindowActivatedEventArgs e)
-        {
-            flyout.Activated -= OnActivated;
-            if (logged) return;
-            logged = true;
-            Timing("flyout opened", sw);
-        }
-        flyout.Activated += OnActivated;
-        flyout.WhenClosed(() => { flyout.Activated -= OnActivated; if (_flyout == flyout) _flyout = null; _memory.ReleaseWhenIdle(); });
+        TimeFirstActivation(flyout, "flyout opened", sw);
+        flyout.WhenClosed(() => { if (_flyout == flyout) _flyout = null; _memory.ReleaseWhenIdle(); });
         flyout.Open();
     }
 
