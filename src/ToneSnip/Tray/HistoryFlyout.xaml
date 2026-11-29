@@ -8,8 +8,7 @@
        corners and shadow, and Place() adds the margin a shadow would otherwise need to the placement inset. -->
   <!-- Hidden suppresses the "Esc" accelerator tooltip the framework would otherwise show over the header band.
        Escape still closes the card. -->
-  <Border x:Name="Root" Width="380" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
-          CornerRadius="{StaticResource CornerRadius}" Opacity="0" PointerExited="OnHoverRegionPointerExited"
+  <Border x:Name="Root" Width="380" Style="{StaticResource PopupCard}" Opacity="0" PointerExited="OnHoverRegionPointerExited"
           KeyboardAcceleratorPlacementMode="Hidden">
     <Border.Resources>
       <!-- A glyph in a subtle square: the header gear (32) and the row actions (30). -->
@@ -230,20 +229,20 @@
                     <!-- The badges keep their width and the name ellipsises into the rest. -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="6,0,0,0" VerticalAlignment="Center"
                                 Visibility="{x:Bind RestingVisibility, Mode=OneWay}">
-                      <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" Background="{ThemeResource Accent}"
+                      <Border Style="{StaticResource TagPill}" Background="{ThemeResource Accent}"
                               AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind HdrVisibility, Mode=OneWay}">
                         <TextBlock Text="HDR" Style="{StaticResource Tag}" Foreground="{ThemeResource AccentText}"/>
                       </Border>
-                      <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
+                      <Border Style="{StaticResource TagPill}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
                               AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind SdrVisibility, Mode=OneWay}">
                         <TextBlock Text="SDR" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>
                       </Border>
-                      <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
+                      <Border Style="{StaticResource TagPill}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
                               AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind HdrFileVisibility, Mode=OneWay}">
                         <TextBlock Text="{x:Bind HdrFileText, Mode=OneWay}" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>
                       </Border>
                       <!-- Window, Pin or Text: what else the snip was. -->
-                      <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
+                      <Border Style="{StaticResource TagPill}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
                               AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind KindVisibility, Mode=OneWay}">
                         <TextBlock Text="{x:Bind KindText, Mode=OneWay}" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>
                       </Border>
@@ -367,22 +366,22 @@
                   <!-- Over a thumbnail the badges need a fill and a ControlEdge outline (3 : 1); a SurfaceBase fill
                        alone disappears against screenshots of light UI. -->
                   <StackPanel Orientation="Horizontal" Spacing="6" Margin="6,6,6,6" HorizontalAlignment="Left" VerticalAlignment="Top">
-                    <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" Background="{ThemeResource Accent}"
+                    <Border Style="{StaticResource TagPill}" Background="{ThemeResource Accent}"
                             BorderBrush="{ThemeResource ControlEdge}" BorderThickness="1"
                             AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind HdrVisibility, Mode=OneWay}">
                       <TextBlock Text="HDR" Style="{StaticResource Tag}" Foreground="{ThemeResource AccentText}"/>
                     </Border>
-                    <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" Background="{ThemeResource SurfaceBase}"
+                    <Border Style="{StaticResource TagPill}" Background="{ThemeResource SurfaceBase}"
                             BorderBrush="{ThemeResource ControlEdge}" BorderThickness="1"
                             AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind SdrVisibility, Mode=OneWay}">
                       <TextBlock Text="SDR" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>
                     </Border>
-                    <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" Background="{ThemeResource SurfaceBase}"
+                    <Border Style="{StaticResource TagPill}" Background="{ThemeResource SurfaceBase}"
                             BorderBrush="{ThemeResource ControlEdge}" BorderThickness="1"
                             AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind HdrFileVisibility, Mode=OneWay}">
                       <TextBlock Text="{x:Bind HdrFileText, Mode=OneWay}" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>
                     </Border>
-                    <Border Height="16" Padding="5,0,5,0" CornerRadius="{StaticResource SmallCornerRadius}" Background="{ThemeResource SurfaceBase}"
+                    <Border Style="{StaticResource TagPill}" Background="{ThemeResource SurfaceBase}"
                             BorderBrush="{ThemeResource ControlEdge}" BorderThickness="1"
                             AutomationProperties.AccessibilityView="Raw" x:Phase="1" Visibility="{x:Bind KindVisibility, Mode=OneWay}">
                       <TextBlock Text="{x:Bind KindText, Mode=OneWay}" Style="{StaticResource Tag}" Foreground="{ThemeResource TextSecondary}"/>

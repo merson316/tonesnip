@@ -7,8 +7,7 @@
     <!-- The frame is a Stroke hairline that turns Accent while the box has focus (set in code-behind). The box has no
          focus visual of its own, and the caret cannot stand in for one: it is the annotation colour, which may match
          the picture. -->
-    <Border x:Name="Frame" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
-            CornerRadius="{StaticResource SmallCornerRadius}" Padding="4">
+    <Border x:Name="Frame" Style="{StaticResource PopupCard}" CornerRadius="{StaticResource SmallCornerRadius}" Padding="4">
       <!-- The box grows along its line up to 600 instead of wrapping; Shift+Enter starts a new line, and the window is
            re-placed on every TextChanged.
            An accessible name rather than Header or PlaceholderText, which would draw words over the picture.

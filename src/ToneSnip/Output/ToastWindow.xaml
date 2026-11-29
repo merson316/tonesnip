@@ -10,9 +10,7 @@
     the dwell timer or the Recent flyout opening.
   -->
   <!-- Vertical padding is 11 rather than 12 so the 1 px border leaves the thumbnail its full 60 px. -->
-  <Border x:Name="Root" Width="364" Height="84" Padding="12,11,12,11" Opacity="0"
-          Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
-          CornerRadius="{StaticResource CornerRadius}"
+  <Border x:Name="Root" Width="364" Height="84" Padding="12,11,12,11" Opacity="0" Style="{StaticResource PopupCard}"
           AutomationProperties.AutomationId="Toast_Card">
     <Border.Resources>
       <ResourceDictionary>

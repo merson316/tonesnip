@@ -6,8 +6,7 @@
                      xmlns:annotate="using:ToneSnip.App.Annotate">
   <!-- PopupWindow turns the DWM border off (on a dark surface Windows draws it as a hard white outline), so this 1 px
        hairline is the bar's only outline. Radius 8 matches the DWM corners. -->
-  <Border x:Name="Root" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}" BorderThickness="1"
-          CornerRadius="{StaticResource CornerRadius}" Padding="0">
+  <Border x:Name="Root" Style="{StaticResource PopupCard}" Padding="0">
     <StackPanel>
       <!-- Row 1: 40 high including its 4 px padding, 32 px controls, 4 px gaps. The Grid stretches with the window, so
            the row stays centred once the tool row underneath widens it. A divider's 4 px margins plus the panel's 4 px

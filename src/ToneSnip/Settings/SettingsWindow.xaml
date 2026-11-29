@@ -83,8 +83,7 @@
                                AutomationProperties.Name="Normal" AutomationProperties.AutomationId="Settings_FrameNormal"
                                Checked="OnPickerChecked">
                    <RadioButton.ContentTemplate><DataTemplate>
-                    <Border Width="112" Height="64" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}"
-                            BorderThickness="1" CornerRadius="{StaticResource SmallCornerRadius}">
+                    <Border Style="{StaticResource SchematicFrame}">
                       <Canvas Width="110" Height="62">
                         <!-- A plain outline, and the size and nits in a pill beside the cursor. -->
                         <Rectangle Canvas.Left="25" Canvas.Top="15" Width="60" Height="34" Stroke="{ThemeResource TextDisabled}" StrokeThickness="1"/>
@@ -102,8 +101,7 @@
                                AutomationProperties.Name="Viewfinder" AutomationProperties.AutomationId="Settings_FrameViewfinder"
                                Checked="OnPickerChecked">
                    <RadioButton.ContentTemplate><DataTemplate>
-                    <Border Width="112" Height="64" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}"
-                            BorderThickness="1" CornerRadius="{StaticResource SmallCornerRadius}">
+                    <Border Style="{StaticResource SchematicFrame}">
                       <Canvas Width="110" Height="62">
                         <!-- A hairline edge, accent brackets just outside the corners, and the size above the top left. -->
                         <Rectangle Canvas.Left="26" Canvas.Top="16" Width="58" Height="32" Fill="{ThemeResource SurfaceLayer}"
@@ -126,8 +124,7 @@
                                AutomationProperties.Name="Guides" AutomationProperties.AutomationId="Settings_FrameGuides"
                                Checked="OnPickerChecked">
                    <RadioButton.ContentTemplate><DataTemplate>
-                    <Border Width="112" Height="64" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}"
-                            BorderThickness="1" CornerRadius="{StaticResource SmallCornerRadius}">
+                    <Border Style="{StaticResource SchematicFrame}">
                       <Canvas Width="110" Height="62">
                         <!-- Dashed guides carrying the edges across, a white edge, a pixel loupe with its readout, and
                              the size below the bottom right. -->
@@ -171,8 +168,7 @@
                                AutomationProperties.Name="Row" AutomationProperties.AutomationId="Settings_LayoutRow"
                                Checked="OnPickerChecked">
                    <RadioButton.ContentTemplate><DataTemplate>
-                    <Border Width="112" Height="64" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}"
-                            BorderThickness="1" CornerRadius="{StaticResource SmallCornerRadius}">
+                    <Border Style="{StaticResource SchematicFrame}">
                       <StackPanel Margin="6" Spacing="4">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                           <Rectangle Width="6" Height="6" RadiusX="1" RadiusY="1" Fill="{ThemeResource Accent}"/>
@@ -203,8 +199,7 @@
                                AutomationProperties.Name="Grid" AutomationProperties.AutomationId="Settings_LayoutGrid"
                                Checked="OnPickerChecked">
                    <RadioButton.ContentTemplate><DataTemplate>
-                    <Border Width="112" Height="64" Background="{ThemeResource SurfaceBase}" BorderBrush="{ThemeResource Stroke}"
-                            BorderThickness="1" CornerRadius="{StaticResource SmallCornerRadius}">
+                    <Border Style="{StaticResource SchematicFrame}">
                       <StackPanel Margin="6" Spacing="4">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                           <Rectangle Width="6" Height="6" RadiusX="1" RadiusY="1" Fill="{ThemeResource Accent}"/>

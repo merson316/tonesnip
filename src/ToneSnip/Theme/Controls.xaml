@@ -76,6 +76,20 @@
   </Style>
   <!-- The 10 px label on the Recent flyout's HDR / SDR badges. CharacterSpacing is in 1/1000 em (4 % tracking).
        LineHeight 0 restores automatic line height over Caption's 16. Foreground is set where the tag is placed. -->
+  <!-- The pill a Tag sits in. Fill and outline are set where it is placed. -->
+  <Style x:Key="TagPill" TargetType="Border">
+    <Setter Property="Height" Value="16"/>
+    <Setter Property="Padding" Value="5,0,5,0"/>
+    <Setter Property="CornerRadius" Value="{StaticResource SmallCornerRadius}"/>
+  </Style>
+  <!-- The root card of a popup window (toolbar, Recent flyout, toast; the text box at SmallCornerRadius): it draws the
+       window's only outline, since PopupWindow turns the DWM border off. -->
+  <Style x:Key="PopupCard" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource SurfaceBase}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource Stroke}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource CornerRadius}"/>
+  </Style>
   <Style x:Key="Tag" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
     <Setter Property="FontSize" Value="10"/>
     <Setter Property="LineHeight" Value="0"/>
@@ -360,6 +374,15 @@
        A custom template because the stock RadioButton has no checked fill or ring for the whole tile, and
        ItemsView or GridView would lose the radio semantics. It stays a real RadioButton in a RadioButtons group, so
        keyboard and UIA behaviour are the platform's, and every brush is a token that Theme/HighContrast.xaml maps. -->
+  <!-- The frame of a Settings schematic (a picker option's or a layout option's preview). -->
+  <Style x:Key="SchematicFrame" TargetType="Border">
+    <Setter Property="Width" Value="112"/>
+    <Setter Property="Height" Value="64"/>
+    <Setter Property="Background" Value="{ThemeResource SurfaceBase}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource Stroke}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource SmallCornerRadius}"/>
+  </Style>
   <Style x:Key="LayoutOption" TargetType="RadioButton">
     <Setter Property="MinWidth" Value="0"/>
     <Setter Property="MinHeight" Value="0"/>
