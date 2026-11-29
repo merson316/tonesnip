@@ -35,11 +35,11 @@ public sealed class ToastService : IDisposable
     private ToastWindow? _card;
     /// <summary>True while an in-app card is up or on its way out.</summary>
     public bool HasCard => Volatile.Read(ref _card) != null;
-    /// <summary>The cards waiting for the overlay to come down (a snip's, or a notice), oldest first, and the timer that
-    /// watches for it. A queue, so a notice raised while a snip's card waits does not drop it.</summary>
-    private readonly Queue<Action> _deferred = new();
-    private DispatcherQueueTimer? _defer;
-    private DateTime _deferUntil;
+    /// <summary>The notifications waiting their turn, oldest first (see <see cref="Pump"/>): one queue, so they show in
+    /// the order they were asked for, a later snip's thumbnail written first included. UI thread.</summary>
+    private readonly Queue<Pending> _queue = new();
+    /// <summary>Whether <see cref="Pump"/> is running or posted.</summary>
+    private bool _pumping;
     /// <summary>When the next waiting card may replace the one just shown.</summary>
     private DateTime _nextCardAt;
     public event Action<CaptureResult>? Opened;
@@ -56,17 +56,47 @@ public sealed class ToastService : IDisposable
         _ui = DispatcherQueue.GetForCurrentThread();
     }
 
-    /// <param name="thumbPath">The written thumbnail, or null when there is none to show.</param>
-    public void Show(CaptureResult r, string? thumbPath)
+    /// <summary>
+    /// Shows a finished snip's notification once its thumbnail is written, or after <see cref="ThumbWait"/> without
+    /// the picture, in its turn behind any shown before it. UI thread.
+    /// </summary>
+    /// <param name="thumb"><c>SnipHistory.Add</c>'s write: the thumbnail's path, or null when there is none to show.</param>
+    public void Show(CaptureResult r, Task<string?> thumb) => Enqueue(new Pending(ThumbWithin(thumb), IsCardStyle, path =>
     {
         // Retained first, for both styles, so it does not depend on a registration that can throw.
         string id = Retain(r);
-        if (!string.Equals(App.Current.Settings.Notification, "windows", StringComparison.OrdinalIgnoreCase))
-        {
-            ShowCardWhenIdle(() => ShowCard(r, thumbPath));
-            return;
-        }
-        ShowWindowsToast(r, id, thumbPath);
+        if (IsCardStyle()) ShowCard(r, path);
+        else ShowWindowsToast(r, id, path);
+    }));
+
+    private static bool IsCardStyle() => !string.Equals(App.Current.Settings.Notification, "windows", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The longest a toast waits for its thumbnail. The encode normally takes tens of milliseconds; a disk that
+    /// stalls must not hold this toast, and every toast queued behind it, back for as long as it stalls.</summary>
+    private static readonly TimeSpan ThumbWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>The thumbnail's path within <see cref="ThumbWait"/>, or null after it. Whether to show at all: false
+    /// when the write threw (logged), which drops the toast. Never faults.</summary>
+    private async Task<(bool Show, string? Path)> ThumbWithin(Task<string?> thumb)
+    {
+        // WaitAsync rather than WhenAny with Task.Delay, whose timer would run on after the thumbnail is in.
+        // SuppressThrowing covers the timeout and a failed thumbnail alike; they are told apart below.
+        await ((Task)thumb).WaitAsync(ThumbWait).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        if (thumb.IsCompletedSuccessfully) return (true, thumb.Result);
+        if (thumb.IsCompleted) { _log.Warn("toast: " + thumb.Exception?.GetBaseException().Message); return (false, null); }
+        _log.Warn($"toast: the thumbnail was not written within {ThumbWait.TotalSeconds:0} s; shown without it");
+        return (true, null);
+    }
+
+    /// <summary>One notification waiting in <see cref="_queue"/>.</summary>
+    /// <param name="Thumb">Its thumbnail (see <see cref="ThumbWithin"/>); already complete for a notice.</param>
+    /// <param name="IsCard">Whether it shows as the card, which waits for the snip to end and the card before to be
+    /// read. Asked when its thumbnail is in, as the style setting can change meanwhile.</param>
+    /// <param name="Run">Shows it, with the thumbnail's path.</param>
+    private sealed record Pending(Task<(bool Show, string? Path)> Thumb, Func<bool> IsCard, Action<string?> Run)
+    {
+        /// <summary>Its thumbnail is in, so only the session or the card before holds it back.</summary>
+        public bool Ready => Thumb.IsCompleted;
     }
 
     /// <summary>Keeps <paramref name="r"/> under a fresh id, compacts the results already held, and drops any beyond
@@ -115,61 +145,58 @@ public sealed class ToastService : IDisposable
 
     // ----- the ToneSnip card ------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Shows the card once no snip session is busy. <c>Output.Completed</c> is raised inside <c>SnipSession.Run</c>, so
-    /// the session is still busy at first and the card usually waits one poll; it gives up after
-    /// <see cref="DeferCap"/>.
-    /// </summary>
-    private void ShowCardWhenIdle(Action show)
-    {
-        _deferred.Enqueue(show);
-        _deferUntil = DateTime.UtcNow + DeferCap;
-        if (!_ui.TryEnqueue(TryShowDeferred)) TryShowDeferred();
-    }
-
-    /// <summary>How long the card will wait for a snip session to end before giving up on itself.</summary>
-    private static readonly TimeSpan DeferCap = TimeSpan.FromSeconds(30);
     /// <summary>How long a card shown from the queue stays before the next waiting one re-binds it, so each can be
     /// read. Shorter than the card's own dwell.</summary>
     private static readonly TimeSpan NextCardGap = TimeSpan.FromSeconds(3);
 
-    private void TryShowDeferred()
+    private void Enqueue(Pending pending)
     {
-        if (_deferred.Count == 0) return;
-        // App.Session is null in the harness side modes, which build the card themselves.
-        if (App.Current.Session is { Busy: true })
-        {
-            if (DateTime.UtcNow > _deferUntil)
-            {
-                int dropped = _deferred.Count;
-                _deferred.Clear();
-                _defer?.Stop();
-                _log.Warn($"toast card: a snip was still running after 30 s; {dropped} waiting card(s) were dropped");
-                return;
-            }
-            _defer ??= CreateDeferTimer();
-            _defer.Start();
-            return;
-        }
-        // The one before is still being read.
-        if (DateTime.UtcNow < _nextCardAt) { _defer ??= CreateDeferTimer(); _defer.Start(); return; }
-        _defer?.Stop();
-        Action pending = _deferred.Dequeue();
-        pending();
-        if (_deferred.Count == 0) return;
-        _nextCardAt = DateTime.UtcNow + NextCardGap;
-        _deferUntil = DateTime.UtcNow + DeferCap;
-        _defer ??= CreateDeferTimer();
-        _defer.Start();
+        _queue.Enqueue(pending);
+        if (_pumping) return;
+        _pumping = true;
+        // Posted, so the caller (Output.Completed, a Copy text) finishes first.
+        if (!_ui.TryEnqueue(() => _ = Pump())) _ = Pump();
     }
 
-    private DispatcherQueueTimer CreateDeferTimer()
+    /// <summary>
+    /// Shows the queue's notifications in order, on the UI thread. Each waits for its thumbnail; a card also waits for
+    /// the snip session to go idle (<c>Output.Completed</c> and <c>Divert</c> are raised inside <c>SnipSession.Run</c>,
+    /// and the card must not be in the next grab) and, behind another card, for <see cref="NextCardGap"/>. Ends when the
+    /// queue is empty.
+    /// </summary>
+    private async Task Pump()
     {
-        DispatcherQueueTimer timer = _ui.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(200);
-        timer.IsRepeating = false;
-        timer.Tick += (t, _) => { t.Stop(); TryShowDeferred(); };
-        return timer;
+        try
+        {
+            while (_queue.TryPeek(out Pending? next))
+            {
+                (bool show, string? path) = await next.Thumb;
+                bool card = next.IsCard();
+                if (card)
+                {
+                    // App.Session is null in the harness side modes, which build the card themselves. A snip may start
+                    // again while this waits, so every wait goes round the loop and checks afresh.
+                    if (App.Current.Session is { Busy: true } session) { await session.WhenIdle(); continue; }
+                    TimeSpan gap = _nextCardAt - DateTime.UtcNow;
+                    if (gap > TimeSpan.Zero) { await Task.Delay(gap); continue; }   // the one before is still being read
+                }
+                // HideForSnip or Dismiss may have dropped it meanwhile.
+                if (!_queue.TryPeek(out Pending? head) || !ReferenceEquals(head, next)) continue;
+                _queue.Dequeue();
+                if (!show) continue;
+                try { next.Run(path); }
+                catch (Exception e) { _log.Warn("toast: " + e.Message); }
+                if (card && _queue.TryPeek(out Pending? after) && after.Ready) _nextCardAt = DateTime.UtcNow + NextCardGap;
+            }
+        }
+        finally { _pumping = false; }
+    }
+
+    /// <summary>Drops the cards that are only waiting for their turn on screen; one still waiting for its thumbnail, and
+    /// any behind it, stay queued, as does a Windows notification about to be raised.</summary>
+    private void DropReady()
+    {
+        while (_queue.TryPeek(out Pending? p) && p.Ready && p.IsCard()) _queue.Dequeue();
     }
 
     /// <summary>Re-binds the card on screen (restarting its dwell), or builds a new one if none is up or the current
@@ -203,8 +230,8 @@ public sealed class ToastService : IDisposable
     /// </summary>
     public void ShowNotice(string title, string detail, string glyph)
     {
-        if (string.Equals(App.Current.Settings.Notification, "windows", StringComparison.OrdinalIgnoreCase)) { Fallback?.Invoke(title, detail); return; }
-        ShowCardWhenIdle(() =>
+        if (!IsCardStyle()) { Fallback?.Invoke(title, detail); return; }
+        Enqueue(new Pending(Task.FromResult((true, (string?)null)), () => true, _ =>
         {
             try { Card().BindNotice(title, detail, glyph); }
             catch (Exception e)
@@ -213,7 +240,7 @@ public sealed class ToastService : IDisposable
                 _log.Warn("toast card: " + e.Message);
                 Fallback?.Invoke(title, detail);
             }
-        });
+        }));
     }
 
     internal static SnipNotice NoticeFor(CaptureResult r) => SnipNotice.For(r.SavedPath, r.SaveAttempted, r.CopyAttempted, r.Copied);
@@ -222,8 +249,7 @@ public sealed class ToastService : IDisposable
     /// screen.</summary>
     public bool HideForSnip()
     {
-        _deferred.Clear();
-        _defer?.Stop();
+        DropReady();
         if (_card is not { IsDismissing: false } card) return false;
         card.HideNow();
         return true;
@@ -233,8 +259,7 @@ public sealed class ToastService : IDisposable
     /// corner).</summary>
     public void Dismiss()
     {
-        _deferred.Clear();
-        _defer?.Stop();
+        DropReady();
         _card?.Dismiss();
     }
 
@@ -305,12 +330,11 @@ public sealed class ToastService : IDisposable
         }
     }
 
-    /// <summary>Stops the deferral timer and the card. Unregister() is deliberately not called, so an older toast still
+    /// <summary>Drops the queue and the card. Unregister() is deliberately not called, so an older toast still
     /// launches the app when clicked.</summary>
     public void Dispose()
     {
-        _deferred.Clear();
-        _defer?.Stop();
+        _queue.Clear();
         _card?.Dismiss();
     }
 }

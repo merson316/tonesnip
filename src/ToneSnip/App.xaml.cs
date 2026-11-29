@@ -167,7 +167,7 @@ public partial class App : Application
             // the toast waits for the file rather than the UI thread waiting for the encode.
             Task<string?> thumb = History.Add(r);
             if (Settings.AfterSelect == "edit") OpenViewer(r, annotate: true);
-            else if (Settings.ShowToast) _ = ShowToastWhenThumbnailed(r, thumb);
+            else if (Settings.ShowToast) Toasts.Show(r, thumb);
         };
         Session = new SnipSession(Grabber, Output, () => Settings, Log, () => PrimaryMonitor) { HideOwnWindows = HideOwnWindowsForSnip, Divert = DivertSnip };
         // On Idle rather than Output.Completed, so a cancelled snip also releases its frames.
@@ -409,39 +409,6 @@ public partial class App : Application
         try { Directory.CreateDirectory(f); }
         catch (Exception ex) { Log.Warn($"open folder '{f}': {ex.Message}"); return; }
         Shell.OpenFolder(f, Log);
-    }
-
-    /// <summary>The last toast waiting for its thumbnail, so toasts show in snip order even if a later snip's
-    /// thumbnail is written first.</summary>
-    private Task _toastInLine = Task.CompletedTask;
-
-    /// <summary>The longest a toast waits for its thumbnail. The encode normally takes tens of milliseconds; a disk
-    /// that stalls must not hold this toast, and every toast queued behind it, back for as long as it stalls.</summary>
-    private static readonly TimeSpan ToastThumbWait = TimeSpan.FromSeconds(2);
-
-    /// <summary>Shows the snip's toast once its thumbnail file is written, or after <see cref="ToastThumbWait"/>
-    /// without the picture. The write logs its own failures and still completes (null when it failed), so the toast
-    /// always shows.</summary>
-    private Task ShowToastWhenThumbnailed(CaptureResult r, Task<string?> thumb)
-    {
-        Task before = _toastInLine;
-        return _toastInLine = ShowAfter();
-
-        async Task ShowAfter()
-        {
-            try
-            {
-                await before;
-                string? path = null;
-                // WaitAsync rather than WhenAny with Task.Delay, whose timer would run on after the thumbnail is in.
-                // SuppressThrowing covers the timeout and a failed thumbnail alike; `await thumb` below rethrows the latter.
-                await ((Task)thumb).WaitAsync(ToastThumbWait).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-                if (thumb.IsCompleted) path = await thumb;
-                else Log.Warn($"toast: the thumbnail was not written within {ToastThumbWait.TotalSeconds:0} s; shown without it");
-                Toasts.Show(r, path);
-            }
-            catch (Exception e) { Log.Warn("toast: " + e.Message); }
-        }
     }
 
     /// <summary>Opens an editor on one snip. Several may be open; each reference is dropped when its window

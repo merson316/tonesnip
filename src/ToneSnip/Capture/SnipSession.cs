@@ -68,8 +68,24 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
         // snip got when a hotkey seems to do nothing.
         log.Info(delaySeconds > 0 ? $"{mode}: started, {delaySeconds} s delay" : $"{mode}: started");
         try { await RunCore(mode, delaySeconds); }
-        finally { _busy = false; Idle?.Invoke(); }
+        finally
+        {
+            _busy = false;
+            TaskCompletionSource? idle = _idle;
+            _idle = null;
+            // Completed even when an Idle handler throws, or every toast waiting on it would wait for good.
+            try { Idle?.Invoke(); }
+            finally { idle?.TrySetResult(); }
+        }
     }
+
+    /// <summary>Completes once no snip is in flight: at once when none is, otherwise when the one running ends, after its
+    /// <see cref="Idle"/>. UI thread.</summary>
+    public Task WhenIdle() => !_busy ? Task.CompletedTask : (_idle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
+    /// <summary>What <see cref="WhenIdle"/> hands out while a snip runs; completed and dropped when it ends. UI
+    /// thread.</summary>
+    private TaskCompletionSource? _idle;
 
     private async Task RunCore(SnipMode mode, int delaySeconds)
     {
