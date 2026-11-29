@@ -8,12 +8,6 @@ namespace ToneSnip.Core.Tests.Hdr;
 
 public class HdrCanvasTests
 {
-    private static BgraImage Flat(int w, int h, byte b, byte g, byte r, byte a = 255)
-    {
-        var img = BgraImage.Blank(w, h);
-        for (int i = 0; i < img.Data.Length; i += 4) { img.Data[i] = b; img.Data[i + 1] = g; img.Data[i + 2] = r; img.Data[i + 3] = a; }
-        return img;
-    }
     private static (float R, float G, float B, float A) Px(HalfImage h, int x, int y)
     {
         int i = (y * h.Width + x) * 4;
@@ -23,12 +17,12 @@ public class HdrCanvasTests
     [Fact]
     public void Sdr_pixels_are_lifted_to_the_reference_white()
     {
-        BgraImage sdr = Flat(8, 8, 255, 255, 255);
+        BgraImage sdr = Images.Solid(8, 8, 255, 255, 255);
         HalfImage h = HdrCanvas.Build(sdr, new IntRect(0, 0, 8, 8), Array.Empty<HdrLayer>(), IntRect.Empty, 1f, null, referenceWhiteNits: 240f);
         (float r, float g, float b, float a) = Px(h, 3, 3);
         Assert.InRange(r, 2.99f, 3.01f); Assert.InRange(g, 2.99f, 3.01f); Assert.InRange(b, 2.99f, 3.01f);   // 240 / 80
         Assert.Equal(1f, a);
-        BgraImage grey = Flat(2, 2, 128, 128, 128);
+        BgraImage grey = Images.Solid(2, 2, 128, 128, 128);
         HalfImage hg = HdrCanvas.Build(grey, new IntRect(0, 0, 2, 2), Array.Empty<HdrLayer>(), IntRect.Empty, 1f, null, 80f);
         Assert.InRange(Px(hg, 0, 0).R, Transfer.SrgbDecode(128 / 255f) - 0.002f, Transfer.SrgbDecode(128 / 255f) + 0.002f);
     }
@@ -36,7 +30,7 @@ public class HdrCanvasTests
     [Fact]
     public void Hdr_layers_overwrite_their_area_and_take_the_exposure()
     {
-        BgraImage sdr = Flat(10, 10, 0, 0, 0);
+        BgraImage sdr = Images.Solid(10, 10, 0, 0, 0);
         var crop = new HalfImage(4, 4);
         for (int i = 0; i < crop.Data.Length; i += 4) { crop.Data[i] = Transfer.FloatToHalf(5f); crop.Data[i + 1] = Transfer.FloatToHalf(5f); crop.Data[i + 2] = Transfer.FloatToHalf(5f); crop.Data[i + 3] = 0x3C00; }
         var layers = new[] { new HdrLayer(new IntRect(102, 104, 4, 4), crop) };   // region starts at (100,100)
@@ -50,7 +44,7 @@ public class HdrCanvasTests
     [Fact]
     public void Viewport_crops_and_lasso_clears_alpha_outside()
     {
-        BgraImage sdr = Flat(20, 20, 255, 255, 255);
+        BgraImage sdr = Images.Solid(20, 20, 255, 255, 255);
         var lasso = new List<(int X, int Y)> { (0, 0), (19, 0), (0, 19) };   // upper-left triangle, region frame
         HalfImage h = HdrCanvas.Build(sdr, new IntRect(0, 0, 20, 20), Array.Empty<HdrLayer>(), new IntRect(5, 5, 10, 10), 1f, FreeformSpans.Build(20, 20, new IntRect(0, 0, 20, 20), lasso), 80f);
         Assert.Equal(10, h.Width); Assert.Equal(10, h.Height);
@@ -64,7 +58,7 @@ public class HdrCanvasTests
     {
         // Region at a non-zero origin so a region-local reading of the lasso would miss the region entirely.
         var region = new IntRect(1000, 500, 20, 20);
-        BgraImage sdr = Flat(20, 20, 255, 255, 255);
+        BgraImage sdr = Images.Solid(20, 20, 255, 255, 255);
         var lassoDesktop = new List<(int X, int Y)> { (1000, 500), (1019, 500), (1000, 519) };   // upper-left triangle, desktop frame
         HalfImage h = HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), region, 1f, FreeformSpans.Build(20, 20, region, lassoDesktop), 80f);
         Assert.Equal(1f, Px(h, 2, 2).A);      // well inside the triangle
@@ -126,7 +120,7 @@ public class HdrCanvasTests
         // region-local reading of the viewport or layer bounds would fail.
         var region = new IntRect(1000, 500, 40, 30);
         var viewport = new IntRect(1010, 505, 10, 10);
-        BgraImage sdr = Flat(40, 30, 255, 255, 255);   // region-sized, indexed relative to region's own top-left
+        BgraImage sdr = Images.Solid(40, 30, 255, 255, 255);   // region-sized, indexed relative to region's own top-left
         var crop = new HalfImage(10, 10);
         for (int i = 0; i < crop.Data.Length; i += 4) { crop.Data[i] = Transfer.FloatToHalf(5f); crop.Data[i + 1] = Transfer.FloatToHalf(5f); crop.Data[i + 2] = Transfer.FloatToHalf(5f); crop.Data[i + 3] = 0x3C00; }
         var layers = new[] { new HdrLayer(new IntRect(1015, 508, 10, 10), crop) };   // desktop frame; overlaps viewport columns 5-9, rows 3-9
@@ -140,7 +134,7 @@ public class HdrCanvasTests
     [Fact]
     public void A_viewport_that_misses_the_region_throws()
     {
-        BgraImage sdr = Flat(10, 10, 0, 0, 0);
+        BgraImage sdr = Images.Solid(10, 10, 0, 0, 0);
         var region = new IntRect(0, 0, 10, 10);
         var viewport = new IntRect(20, 20, 5, 5);   // does not intersect region at all
         Assert.Throws<ArgumentException>(() => HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), viewport, 1f, null, 80f));
@@ -149,7 +143,7 @@ public class HdrCanvasTests
     [Fact]
     public void Per_layer_exposure_multiplies_with_the_global_one()
     {
-        BgraImage sdr = Flat(4, 4, 0, 0, 0);
+        BgraImage sdr = Images.Solid(4, 4, 0, 0, 0);
         var crop = new HalfImage(4, 4);
         for (int i = 0; i < crop.Data.Length; i += 4) { crop.Data[i] = Transfer.FloatToHalf(1f); crop.Data[i + 1] = Transfer.FloatToHalf(1f); crop.Data[i + 2] = Transfer.FloatToHalf(1f); crop.Data[i + 3] = 0x3C00; }
         HalfImage h = HdrCanvas.Build(sdr, new IntRect(0, 0, 4, 4), new[] { new HdrLayer(new IntRect(0, 0, 4, 4), crop, 1.5f) }, IntRect.Empty, 2f, null, 80f);

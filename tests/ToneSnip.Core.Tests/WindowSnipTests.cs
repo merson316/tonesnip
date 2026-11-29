@@ -62,21 +62,14 @@ public class WindowSnipTests
         Assert.Null(WindowSnip.OutputFor(IntRect.Empty, Layout));
     }
 
-    private static BgraImage Filled(int w, int h, byte b, byte g, byte r, byte a)
-    {
-        var img = BgraImage.Blank(w, h);
-        for (int i = 0; i < img.Data.Length; i += 4) { img.Data[i] = b; img.Data[i + 1] = g; img.Data[i + 2] = r; img.Data[i + 3] = a; }
-        return img;
-    }
-
     [Fact]
     public void Only_a_frame_with_nothing_in_it_is_blank()
     {
         Assert.True(WindowSnip.IsBlank(BgraImage.Blank(64, 48), 4));
         // An opaque black console or paused video is a real picture.
-        Assert.False(WindowSnip.IsBlank(Filled(64, 48, 0, 0, 0, 255), 4));
+        Assert.False(WindowSnip.IsBlank(Images.Solid(64, 48, 0, 0, 0, 255), 4));
         // A GDI client area: alpha left at zero, colour drawn.
-        Assert.False(WindowSnip.IsBlank(Filled(64, 48, 30, 60, 200, 0), 4));
+        Assert.False(WindowSnip.IsBlank(Images.Solid(64, 48, 30, 60, 200, 0), 4));
         // One sampled pixel with something in it is enough.
         BgraImage one = BgraImage.Blank(64, 48);
         one.Data[(8 * 64 + 8) * 4 + 3] = 255;

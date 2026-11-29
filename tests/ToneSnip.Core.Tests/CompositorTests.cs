@@ -6,14 +6,8 @@ namespace ToneSnip.Core.Tests;
 
 public class CompositorTests
 {
-    private static BgraImage Solid(int w, int h, byte r, byte g, byte b)
-    {
-        var img = new BgraImage(w, h, new byte[w * h * 4]);
-        for (int i = 0; i < w * h; i++) { img.Data[i * 4] = r; img.Data[i * 4 + 1] = g; img.Data[i * 4 + 2] = b; img.Data[i * 4 + 3] = 255; }
-        return img;
-    }
-
-    private static (byte r, byte g, byte b, byte a) Px(BgraImage img, int x, int y)
+    /// <summary>A pixel's channels in memory order.</summary>
+    private static (byte b, byte g, byte r, byte a) Px(BgraImage img, int x, int y)
     {
         int i = (y * img.Width + x) * 4;
         return (img.Data[i], img.Data[i + 1], img.Data[i + 2], img.Data[i + 3]);
@@ -24,8 +18,8 @@ public class CompositorTests
     {
         var layers = new[]
         {
-            new OutputLayer(new IntRect(0, 0, 100, 100), Solid(100, 100, 255, 0, 0)),
-            new OutputLayer(new IntRect(100, 20, 50, 200), Solid(50, 200, 0, 255, 0)),
+            new OutputLayer(new IntRect(0, 0, 100, 100), Images.Solid(100, 100, 255, 0, 0)),
+            new OutputLayer(new IntRect(100, 20, 50, 200), Images.Solid(50, 200, 0, 255, 0)),
         };
         BgraImage img = Compositor.Compose(layers, new IntRect(90, 0, 30, 40));
         Assert.Equal((30, 40), (img.Width, img.Height));
@@ -41,9 +35,9 @@ public class CompositorTests
         // region holds uncovered pixels at a row's start, middle and end, and whole uncovered rows.
         var layers = new[]
         {
-            new OutputLayer(new IntRect(0, 0, 40, 30), Solid(40, 30, 10, 20, 30)),
-            new OutputLayer(new IntRect(50, 0, 30, 20), Solid(30, 20, 40, 50, 60)),
-            new OutputLayer(new IntRect(30, 10, 30, 30), Solid(30, 30, 70, 80, 90)),
+            new OutputLayer(new IntRect(0, 0, 40, 30), Images.Solid(40, 30, 10, 20, 30)),
+            new OutputLayer(new IntRect(50, 0, 30, 20), Images.Solid(30, 20, 40, 50, 60)),
+            new OutputLayer(new IntRect(30, 10, 30, 30), Images.Solid(30, 30, 70, 80, 90)),
         };
         var region = new IntRect(-5, -2, 90, 50);
         var into = new BgraImage(region.Width, region.Height, Enumerable.Repeat((byte)0xCD, region.Width * region.Height * 4).ToArray());
@@ -62,7 +56,7 @@ public class CompositorTests
     [Fact]
     public void Crop_copies_the_subrectangle()
     {
-        BgraImage img = Solid(10, 10, 1, 2, 3);
+        BgraImage img = Images.Solid(10, 10, 1, 2, 3);
         img.Data[(3 * 10 + 4) * 4] = 9;
         BgraImage c = img.Crop(new IntRect(4, 3, 2, 2));
         Assert.Equal(9, c.Data[0]);
