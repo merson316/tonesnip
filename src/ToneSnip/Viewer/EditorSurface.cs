@@ -58,10 +58,12 @@ public sealed class EditorSurface : UserControl
     private CanvasBitmap? _bitmap;       // GPU copy of _target, the only thing Draw touches
     private CanvasBitmap? _checker;      // 16 px transparency tile
     private CanvasImageBrush? _checkerBrush;
-    /// <summary>Staging for the dirty-rect upload, one native buffer per view size with its Length set per paint.
-    /// Win2D requires a SetPixelBytes payload of exactly the rectangle's size, which an <c>IBuffer</c> can give inside a
-    /// fixed capacity and an over-sized rented array cannot.</summary>
-    private global::Windows.Storage.Streams.Buffer? _upload;
+    /// <summary>Staging for the dirty-rect upload, one per view size with its Length set per paint. Win2D requires a
+    /// SetPixelBytes payload of exactly the rectangle's size, which an <c>IBuffer</c> can give inside a fixed capacity
+    /// and an over-sized rented array cannot. The buffer wraps <see cref="_uploadBytes"/>, so rows are copied in with
+    /// plain array copies rather than a call through the buffer's COM interface for each.</summary>
+    private global::Windows.Storage.Streams.IBuffer? _upload;
+    private byte[]? _uploadBytes;
     private uint _accent = ShapeRenderer.DefaultAccent;
     private bool _zebra;
     private bool _chrome;                // chrome was drawn last paint, so the next dirty rect needs a handle-sized margin
@@ -143,9 +145,6 @@ public sealed class EditorSurface : UserControl
         LoupeRaster.Render(t, x - View.Left, y - View.Top, g.Source, g.Cell, g.Edge, into);
         return true;
     }
-
-    /// <summary>The rendered colour at a source pixel (0xAARRGGBB), or null off the view.</summary>
-    public uint? ColourAt(int x, int y) => PixelAt(x, y);
 
     /// <summary>Where the middle of source pixel (<paramref name="x"/>, <paramref name="y"/>) is, in this element's
     /// effective pixels.</summary>
@@ -281,7 +280,9 @@ public sealed class EditorSurface : UserControl
             _bitmap?.Dispose(); _bitmap = null;
             // Capped rather than view-sized, since most uploads are small; larger ones go in row bands (see Upload).
             // At least one full row, so a band is never narrower than the rectangle.
-            _upload = new global::Windows.Storage.Streams.Buffer((uint)Math.Max(crop.Width * 4, Math.Min(UploadCapBytes, crop.Width * crop.Height * 4)));
+            int capacity = Math.Max(crop.Width * 4, Math.Min(UploadCapBytes, crop.Width * crop.Height * 4));
+            _uploadBytes = new byte[capacity];
+            _upload = _uploadBytes.AsBuffer(0, 0, capacity);
         }
         Width = Math.Round(crop.Width * Zoom); Height = Math.Round(crop.Height * Zoom);
         Paint(IntRect.Empty);
@@ -396,7 +397,7 @@ public sealed class EditorSurface : UserControl
     /// <summary>Copies one rectangle of <c>_target</c> into the GPU bitmap through the reused staging buffer.</summary>
     private void Upload(IntRect rect)
     {
-        if (_target == null || _upload == null || rect.IsEmpty) return;
+        if (_target == null || _upload == null || _uploadBytes == null || rect.IsEmpty) return;
         try
         {
             // No GPU copy yet (first paint, or after a device loss): build it from the whole, already current target.
@@ -404,13 +405,13 @@ public sealed class EditorSurface : UserControl
             int w = rect.Width, h = rect.Height, stride = w * 4;
             if (stride == 0 || h == 0) return;
             // As many whole rows per band as the staging buffer holds.
-            int rows = Math.Max(1, (int)(_upload.Capacity / (uint)stride));
+            int rows = Math.Max(1, _uploadBytes.Length / stride);
             for (int top = 0; top < h; top += rows)
             {
                 int band = Math.Min(rows, h - top);
                 _upload.Length = (uint)(stride * band);
                 for (int y = 0; y < band; y++)
-                    _target.Data.CopyTo(((rect.Top + top + y) * _target.Width + rect.Left) * 4, _upload, (uint)(y * stride), stride);
+                    Buffer.BlockCopy(_target.Data, ((rect.Top + top + y) * _target.Width + rect.Left) * 4, _uploadBytes, y * stride, stride);
                 _bitmap.SetPixelBytes(_upload, rect.Left, rect.Top + top, w, band);
             }
         }
@@ -632,7 +633,7 @@ public sealed class EditorSurface : UserControl
         _bitmap?.Dispose(); _bitmap = null;
         _checkerBrush?.Dispose(); _checkerBrush = null;
         _checker?.Dispose(); _checker = null;
-        _upload = null;
+        _upload = null; _uploadBytes = null;
         _target = null; _baseView = null; _original = null; _result = null; _zebraCrops = null;
         _canvas.RemoveFromVisualTree();
         _host.Children.Clear();
@@ -650,18 +651,18 @@ public sealed class EditorSurface : UserControl
         return true;
     }
 
-    /// <summary>Re-tonemaps every HDR crop into the original image at the given multiplier. False when there is nothing to do.</summary>
-    private bool Tonemap(float multiplier)
+    /// <summary>Re-tonemaps every HDR crop into the original image at the given multiplier. Only
+    /// <see cref="ExposurePass"/> calls it, after its checks; the buffers stay until the pass is joined
+    /// (<see cref="ExposureIdle"/>).</summary>
+    private void Tonemap(float multiplier)
     {
-        if (_result == null || _original == null || _result.Crops.Count == 0) return false;
         // A window snip's transparent corners go back on in there, or the image and the HDR file saved from it (which
         // takes its alpha from the image) would have black corners.
-        _result.Retonemap(_original, multiplier, App.Current.Settings);
+        _result!.Retonemap(_original!, multiplier, App.Current.Settings);
         // The copy restores pixels outside the lasso, so cut them again as CaptureResult.Build does (ApplyLasso
         // does not when annotate.clipToLasso is off), with the spans the snip was built with: rasterising the lasso
         // again on each slider step cost as much as a small crop's tonemap.
-        if (LassoFits) _result.Lasso!.ClearOutside(_original, Full);
-        return true;
+        if (LassoFits) _result.Lasso!.ClearOutside(_original!, Full);
     }
 
     /// <summary>UI-thread half of a re-expose: the base pixels changed, so cached redaction tiles are stale.</summary>
@@ -754,8 +755,8 @@ public sealed class EditorSurface : UserControl
     /// when the snip has HDR data there, and whether Shift was held.</summary>
     public event Action<uint, float?, bool>? ColourPicked;
 
-    /// <summary>The rendered pixel at a source-frame point, or null off the view.</summary>
-    private uint? PixelAt(int x, int y)
+    /// <summary>The rendered colour (0xAARRGGBB, shapes included) at a source-frame point, or null off the view.</summary>
+    public uint? ColourAt(int x, int y)
     {
         if (_target is not { } t) return null;
         int lx = x - View.Left, ly = y - View.Top;
@@ -772,7 +773,7 @@ public sealed class EditorSurface : UserControl
         if (Picking)
         {
             (int px, int py) = ToSource(p.Position);
-            if (PixelAt(px, py) is uint argb) ColourPicked?.Invoke(argb, NitsAt(px, py), (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0);
+            if (ColourAt(px, py) is uint argb) ColourPicked?.Invoke(argb, NitsAt(px, py), (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0);
             e.Handled = true;
             return;
         }
