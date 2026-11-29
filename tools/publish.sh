@@ -180,6 +180,11 @@ build_debug() {  # the harness build, as tonesnip-debug.exe
   unmap_wsl_drive
   report_analyzer
   echo "built: dist/tonesnip-debug/tonesnip-debug.exe ($(stat -c %s dist/tonesnip-debug/tonesnip-debug.exe) bytes)"
+  # Each new debug exe extracts to its own %TEMP%\.net\tonesnip-debug\<hash>\ on first run, and nothing deletes the
+  # old ones (production's are cleared by install_exe). Left alone while a debug copy runs: it reads from there.
+  if [ -n "$WINUSER" ] && ! (cd /mnt/c && /mnt/c/Windows/System32/tasklist.exe /FI "IMAGENAME eq tonesnip-debug.exe" /NH 2>/dev/null) | grep -qi tonesnip-debug; then
+    rm -rf "/mnt/c/Users/$WINUSER/AppData/Local/Temp/.net/tonesnip-debug"
+  fi
 }
 
 build_msix() {  # the sideload package: fully self-contained, into dist/msix/
