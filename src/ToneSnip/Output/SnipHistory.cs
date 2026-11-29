@@ -386,10 +386,44 @@ public sealed class SnipHistory
         catch (Exception e) { _log.Warn("history copy: the HDR copy was not read: " + e.Message); return null; }
     }
 
+    /// <summary>
+    /// Writes history.json on a pool thread and raises <see cref="Changed"/> at once. The write flushes to disk, which
+    /// can take tens of milliseconds, too long to hold the UI thread on every snip. The entries are immutable records,
+    /// so the snapshot taken here is exactly what the pool thread serializes. UI thread.
+    /// </summary>
     private void Save()
     {
-        try { JsonFile.Save(_path, _list.Entries.ToList(), HistoryJson.Default.ListHistoryEntry); } catch (Exception e) { _log.Warn("history save: " + e.Message); }
+        List<HistoryEntry> snapshot = _list.Entries.ToList();
+        QueueWrite(() => WriteFile(snapshot));
         Changed?.Invoke();
+    }
+
+    private void WriteFile(List<HistoryEntry> entries)
+    {
+        try { JsonFile.Save(_path, entries, HistoryJson.Default.ListHistoryEntry); } catch (Exception e) { _log.Warn("history save: " + e.Message); }
+    }
+
+    /// <summary>The history writes in flight, chained so they reach the disk in the order they were made. Each link
+    /// logs its own failures, so the chain never faults.</summary>
+    private Task _writes = Task.CompletedTask;
+    private readonly object _writeGate = new();
+
+    /// <summary>Runs <paramref name="write"/> on the pool after every write queued before it.</summary>
+    private void QueueWrite(Action write)
+    {
+        lock (_writeGate) _writes = _writes.ContinueWith(_ => write(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Blocks until every queued write has reached the disk, or <paramref name="budget"/> has passed: for Quit and the
+    /// end of the Windows session, after which the process may be gone. Cannot deadlock, as the writes run on the pool
+    /// and never need the calling thread.
+    /// </summary>
+    public void FlushWrites(TimeSpan budget)
+    {
+        Task writes;
+        lock (_writeGate) writes = _writes;
+        if (!writes.Wait(budget)) _log.Warn($"history save: still writing after {budget.TotalSeconds:F0} s; the last change may be lost");
     }
 
     /// <summary>The extensions a snip's own files carry. Nothing else is ever deleted, whatever history.json says.</summary>

@@ -619,16 +619,21 @@ public partial class App : Application
         Log.Info(closeApp ? "the app is being closed for an update" : "the Windows session is ending");
         if (!closeApp) UnregisterRestart();
         FlushSettings(wait: true);
+        History?.FlushWrites(HistoryFlushBudget);
         _hostPipe?.Dispose(); _tray?.Dispose(); Hook?.Dispose();
         _hostPipe = null; _tray = null;
         RunOnUi(Quit);
     }
+
+    /// <summary>How long Quit and the end of the session give history.json's writes in flight.</summary>
+    private static readonly TimeSpan HistoryFlushBudget = TimeSpan.FromSeconds(2);
 
     /// <summary>Tears everything down and ends the message loop. WinUI has no OnExit, so the tray's Quit calls this.</summary>
     public void Quit()
     {
         Log.Debug("exit");
         FlushSettings(wait: true);
+        History?.FlushWrites(HistoryFlushBudget);
         _hostPipe?.Dispose(); _tray?.Dispose(); _messages?.Dispose();
         Hook?.Dispose(); Grabber?.Dispose(); Toasts?.Dispose();
         Exit();
