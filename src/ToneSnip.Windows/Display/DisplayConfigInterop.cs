@@ -5,11 +5,17 @@ namespace ToneSnip.Windows.Display;
 /// <param name="FriendlyName">The monitor's EDID name, or null when Windows has none for this target (a generic PnP
 /// monitor, a virtual display, or an EDID without a name).</param>
 /// <param name="AdvancedColorBits">DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO's bit field, or null when it could not be read.</param>
-public sealed record DisplayInfo(float SdrWhiteNits, uint? AdvancedColorBits, string? FriendlyName = null)
+/// <param name="Target">The path's target, which <see cref="DisplayConfigInterop.SdrWhiteNits"/> reads the white level of
+/// again without a whole query.</param>
+public sealed record DisplayInfo(float SdrWhiteNits, uint? AdvancedColorBits, string? FriendlyName = null, DisplayTarget? Target = null)
 {
     /// <summary>HDR by DisplayConfig alone: advanced colour on, and not an SDR display running Auto Color Management.</summary>
     public bool AdvancedColorEnabled => ToneSnip.Core.Capture.HdrDetection.IsHdr(false, false, AdvancedColorBits);
 }
+
+/// <summary>A display path's target as DisplayConfig names it: its adapter's LUID and the target id on that adapter.
+/// Valid until the display topology changes.</summary>
+public readonly record struct DisplayTarget(uint AdapterLow, int AdapterHigh, uint Id);
 
 /// <summary>Reads per-monitor SDR white level, advanced-colour (HDR) state and the EDID name via the DisplayConfig API.</summary>
 public static partial class DisplayConfigInterop
@@ -117,12 +123,8 @@ public static partial class DisplayConfigInterop
             if (DisplayConfigGetDeviceInfo(ref tn) == 0 && (tn.flags & 1) != 0 && !string.IsNullOrWhiteSpace(tn.monitorFriendlyDeviceName))
                 friendly = tn.monitorFriendlyDeviceName.Trim();
 
-            float sdrWhite = 80f;
-            var wl = new SdrWhiteLevel
-            {
-                header = new DeviceInfoHeader { type = InfoGetSdrWhiteLevel, size = (uint)Marshal.SizeOf<SdrWhiteLevel>(), adapterId = p.targetInfo.adapterId, id = p.targetInfo.id },
-            };
-            if (DisplayConfigGetDeviceInfo(ref wl) == 0 && wl.sdrWhiteLevel > 0) sdrWhite = wl.sdrWhiteLevel / 1000f * 80f;
+            var target = new DisplayTarget(p.targetInfo.adapterId.LowPart, p.targetInfo.adapterId.HighPart, p.targetInfo.id);
+            float sdrWhite = SdrWhiteNits(target) ?? 80f;
 
             uint? colorBits = null;
             var ac = new AdvancedColorInfo
@@ -131,8 +133,23 @@ public static partial class DisplayConfigInterop
             };
             if (DisplayConfigGetDeviceInfo(ref ac) == 0) colorBits = ac.value;   // bit 1 advancedColorEnabled, bit 2 wideColorEnforced
 
-            result[name.viewGdiDeviceName] = new DisplayInfo(sdrWhite, colorBits, friendly);
+            result[name.viewGdiDeviceName] = new DisplayInfo(sdrWhite, colorBits, friendly, target);
         }
         return result;
+    }
+
+    /// <summary>One target's SDR white level in nits (the "SDR content brightness" slider), or null when it cannot be
+    /// read, such as after a topology change made the target id stale. One DisplayConfigGetDeviceInfo call.</summary>
+    public static float? SdrWhiteNits(DisplayTarget target)
+    {
+        var wl = new SdrWhiteLevel
+        {
+            header = new DeviceInfoHeader
+            {
+                type = InfoGetSdrWhiteLevel, size = (uint)Marshal.SizeOf<SdrWhiteLevel>(),
+                adapterId = new Luid { LowPart = target.AdapterLow, HighPart = target.AdapterHigh }, id = target.Id,
+            },
+        };
+        return DisplayConfigGetDeviceInfo(ref wl) == 0 && wl.sdrWhiteLevel > 0 ? wl.sdrWhiteLevel / 1000f * 80f : null;
     }
 }

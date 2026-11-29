@@ -23,6 +23,9 @@ public sealed class OutputHandle
     /// <summary>Settable: the SDR content brightness slider changes it without a display change, so each grab re-reads it
     /// (<c>ScreenCapture.RefreshWhiteLevels</c>).</summary>
     public required float SdrWhiteNits { get; set; }
+    /// <summary>The DisplayConfig target the white level is read from, or null when DisplayConfig did not list this
+    /// monitor at enumeration.</summary>
+    public DisplayTarget? Target { get; init; }
 
     public override string ToString()
         => $"{DeviceName}{(FriendlyName == null ? "" : $" ({FriendlyName})")} on {AdapterName}: {Width}x{Height} at ({Left},{Top}) hdr={Hdr} colorSpace={ColorSpace} sdrWhite={SdrWhiteNits:F0}nits peak={MaxLuminance:F0}nits rotation={Rotation}";
@@ -73,6 +76,7 @@ public static class OutputEnumerator
                     MaxLuminance = d.MaxLuminance > 0f ? d.MaxLuminance : 1000f,
                     Hdr = hdr,
                     SdrWhiteNits = info?.SdrWhiteNits ?? 80f,
+                    Target = info?.Target,
                 });
             }
         }

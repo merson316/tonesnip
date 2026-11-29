@@ -102,9 +102,30 @@ public sealed class ScreenCapture(ILog log) : IDisposable
 
     /// <summary>
     /// Re-reads each monitor's SDR white level, which the "SDR content brightness" slider changes without a display
-    /// change. Cheap: one QueryDisplayConfig.
+    /// change. Cheap: one DisplayConfigGetDeviceInfo per monitor, on the target found at enumeration. A monitor with
+    /// no target, or one whose target cannot be read, makes it a whole DisplayConfig query instead.
     /// </summary>
     public void RefreshWhiteLevels()
+    {
+        List<OutputHandle>? displays;
+        lock (_displayGate) displays = _displays;
+        if (displays == null) return;
+        Span<float> nits = displays.Count <= 16 ? stackalloc float[displays.Count] : new float[displays.Count];
+        for (int i = 0; i < displays.Count; i++)
+        {
+            if (displays[i].Target is not { } target || DisplayConfigInterop.SdrWhiteNits(target) is not { } white)
+            {
+                RefreshWhiteLevelsFromQuery();
+                return;
+            }
+            nits[i] = white;
+        }
+        lock (_displayGate)
+            for (int i = 0; i < displays.Count; i++) UpdateWhite(displays[i], nits[i]);
+    }
+
+    /// <summary><see cref="RefreshWhiteLevels"/> through a whole DisplayConfig query, matched by device name.</summary>
+    private void RefreshWhiteLevelsFromQuery()
     {
         Dictionary<string, DisplayInfo> info;
         try { info = DisplayConfigInterop.Query(); }
@@ -113,12 +134,16 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         {
             if (_displays == null) return;
             foreach (OutputHandle o in _displays)
-            {
-                if (!info.TryGetValue(o.DeviceName, out DisplayInfo? d) || Math.Abs(d.SdrWhiteNits - o.SdrWhiteNits) < 0.5f) continue;
-                log.Info($"{o.DeviceName}: SDR white {o.SdrWhiteNits:F0} -> {d.SdrWhiteNits:F0} nits");
-                o.SdrWhiteNits = d.SdrWhiteNits;
-            }
+                if (info.TryGetValue(o.DeviceName, out DisplayInfo? d)) UpdateWhite(o, d.SdrWhiteNits);
         }
+    }
+
+    /// <summary>Takes a re-read white level, logging a change of half a nit or more. Under <see cref="_displayGate"/>.</summary>
+    private void UpdateWhite(OutputHandle o, float nits)
+    {
+        if (Math.Abs(nits - o.SdrWhiteNits) < 0.5f) return;
+        log.Info($"{o.DeviceName}: SDR white {o.SdrWhiteNits:F0} -> {nits:F0} nits");
+        o.SdrWhiteNits = nits;
     }
 
     private List<OutputHandle> Enumerate()
