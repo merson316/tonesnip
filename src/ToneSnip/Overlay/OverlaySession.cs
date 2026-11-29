@@ -504,18 +504,10 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     private void CopyColour(bool withNits)
     {
         if (PixelUnderCursor() is not { } pixel) return;
-        (uint argb, float? nits) = pixel;
-        string colour = Core.Extract.ColorText.Format(argb, settings.ColorFormat);
-        string copied = withNits ? Core.Extract.ColorText.WithNits(colour, nits, settings.PreciseNits) : colour;
-        string said = Core.Extract.ColorText.Confirmation(colour, nits, withNits, settings.PreciseNits);
+        string said = Output.ClipboardWriter.CopyColour(pixel.Argb, pixel.Nits, withNits, settings.ColorFormat, settings.PreciseNits, log, "copy colour");
         SetPicking(false, quiet: true);
         ShowPillNote(said);
         Announce?.Invoke(said);
-        // Off the UI thread: the clipboard can be held by another app, and the write waits for it. Queued, so two
-        // quick copies land in the order they were made.
-        _ = Output.ClipboardWriter.SetTextQueued(copied, log).ContinueWith(
-            t => log.Warn("copy colour: " + t.Exception!.GetBaseException().Message),
-            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
     /// <summary>The frame's size chip. Asked on every paint, so the string is kept until the rectangle changes.</summary>

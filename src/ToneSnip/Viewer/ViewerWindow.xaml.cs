@@ -610,13 +610,8 @@ public sealed partial class ViewerWindow : Window
     private void OnColourPicked(uint argb, float? nits, bool withNits)
     {
         SetPicking(false);
-        string colour = Core.Extract.ColorText.Format(argb, App.Current.Settings.ColorFormat);
-        string copied = withNits ? Core.Extract.ColorText.WithNits(colour, nits, App.Current.Settings.PreciseNits) : colour;
-        // Queued, so two quick picks land in the order they were made.
-        _ = ClipboardWriter.SetTextQueued(copied, App.Current.Log).ContinueWith(
-            t => App.Current.Log.Warn("viewer pick colour: " + t.Exception!.GetBaseException().Message),
-            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-        ShowNote(Core.Extract.ColorText.Confirmation(colour, nits, withNits, App.Current.Settings.PreciseNits), dwell: true);
+        SnipSettings s = App.Current.Settings;
+        ShowNote(ClipboardWriter.CopyColour(argb, nits, withNits, s.ColorFormat, s.PreciseNits, App.Current.Log, "viewer pick colour"), dwell: true);
     }
 
     /// <summary>

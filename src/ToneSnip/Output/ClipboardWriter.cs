@@ -76,6 +76,23 @@ public static partial class ClipboardWriter
     }
 
     /// <summary>
+    /// The colour picker's copy, in the overlay and the viewer alike: the colour as <paramref name="format"/> writes it,
+    /// with the nits after it when <paramref name="withNits"/> (Shift), queued like <see cref="SetTextQueued"/> so two
+    /// quick picks land in the order they were made. A failed write is logged under <paramref name="what"/>. Returns
+    /// the confirmation to show and announce.
+    /// </summary>
+    public static string CopyColour(uint argb, float? nits, bool withNits, string format, bool preciseNits, Core.Diagnostics.ILog log, string what)
+    {
+        string colour = Core.Extract.ColorText.Format(argb, format);
+        string copied = withNits ? Core.Extract.ColorText.WithNits(colour, nits, preciseNits) : colour;
+        // Off the UI thread: the clipboard can be held by another app, and the write waits for it.
+        _ = SetTextQueued(copied, log).ContinueWith(
+            t => log.Warn(what + ": " + t.Exception!.GetBaseException().Message),
+            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return Core.Extract.ColorText.Confirmation(colour, nits, withNits, preciseNits);
+    }
+
+    /// <summary>
     /// Writes both formats, and <paramref name="hdrJxr"/> under <see cref="HdrFormat"/> when given, from a pool thread
     /// in <see cref="Enqueue"/>'s queue: the Win32 clipboard needs only its open/close pair on one thread. If the PNG or
     /// HDR format fails after the DIB succeeded, that is logged rather than thrown.
