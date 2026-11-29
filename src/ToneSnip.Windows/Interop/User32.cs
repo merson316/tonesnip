@@ -37,17 +37,6 @@ public static partial class User32
         public IntPtr Instance, Icon, Cursor, Background, MenuName, ClassName, IconSm;
     }
 
-    /// <summary>WNDCLASSW, as <see cref="WndClassEx"/> without the size and small icon.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct WndClass
-    {
-        public uint Style;
-        public IntPtr WndProc;
-        public int ClsExtra, WndExtra;
-        public IntPtr Instance, Icon, Cursor, Background;
-        public IntPtr MenuName, ClassName;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     public struct IconInfo
     {
@@ -77,7 +66,6 @@ public static partial class User32
 
     // ----- window classes and windows -----
     [LibraryImport(Dll, SetLastError = true)] public static partial ushort RegisterClassExW(ref WndClassEx c);
-    [LibraryImport(Dll, SetLastError = true)] public static partial ushort RegisterClassW(ref WndClass c);
     [LibraryImport(Dll, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnregisterClassW(string className, IntPtr instance);
     [LibraryImport(Dll, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]

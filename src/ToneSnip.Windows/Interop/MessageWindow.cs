@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ToneSnip.Core.Diagnostics;
+using ToneSnip.Windows.Overlay;
 
 namespace ToneSnip.Windows.Interop;
 
@@ -35,22 +36,12 @@ public sealed partial class MessageWindow : IDisposable
     private const int SpiSetHighContrast = 0x0043;
     private const string ImmersiveColorSet = "ImmersiveColorSet";
 
-    private delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-
     [LibraryImport("wtsapi32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
     [LibraryImport("wtsapi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool WTSUnRegisterSessionNotification(IntPtr hwnd);
 
-    private const int WsExToolWindow = 0x00000080, WsPopup = unchecked((int)0x80000000);
     private const int SwShowNa = 8;   // show at the current z-order without activating
     private const int OffScreen = -32000;
-    private const string ClassName = "tonesnip-messages";
-
-    // One registration per process, with a static window procedure that finds the instance by HWND: a per-instance
-    // procedure would leave a second window routing its messages to the first instance's (possibly dead) delegate.
-    private static readonly WndProcDelegate StaticProc = Proc;   // static field: the class holds a raw function pointer to it
-    private static readonly Dictionary<IntPtr, MessageWindow> Live = new();
-    private static readonly object Gate = new();
-    private static bool _registered;
+    private static readonly WindowClass<MessageWindow> Class = new("tonesnip-messages", 0, (self, hwnd, msg, wParam, lParam) => self.Dispatch(hwnd, msg, wParam, lParam));
 
     private readonly uint _taskbarCreated;
     private readonly ILog? _log;
@@ -131,29 +122,7 @@ public sealed partial class MessageWindow : IDisposable
     {
         _log = log;
         _taskbarCreated = User32.RegisterWindowMessageW("TaskbarCreated");
-        IntPtr instance = Kernel32.GetModuleHandleW(null);
-        lock (Gate)
-        {
-            if (!_registered)
-            {
-                IntPtr className = Marshal.StringToHGlobalUni(ClassName);
-                try
-                {
-                    var wc = new User32.WndClass { WndProc = Marshal.GetFunctionPointerForDelegate(StaticProc), Instance = instance, ClassName = className };
-                    if (User32.RegisterClassW(ref wc) == 0) throw new InvalidOperationException("RegisterClassW failed: " + Marshal.GetLastWin32Error());
-                }
-                finally { Marshal.FreeHGlobal(className); }
-                _registered = true;
-            }
-            Handle = User32.CreateWindowExW(WsExToolWindow, ClassName, ClassName, WsPopup, OffScreen, OffScreen, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
-            if (Handle == IntPtr.Zero)
-            {
-                int error = Marshal.GetLastWin32Error();
-                if (Live.Count == 0) UnregisterClass(instance);
-                throw new InvalidOperationException("CreateWindowExW failed: " + error);
-            }
-            Live[Handle] = this;
-        }
+        Handle = Class.Create(this, Win32.WsExToolWindow, Class.Name, Win32.WsPopup, OffScreen, OffScreen, 0, 0, log);
         User32.ShowWindow(Handle, SwShowNa);   // SetForegroundWindow (which the tray menu needs) refuses a window that is not visible
         _suspendResume = User32.RegisterSuspendResumeNotification(Handle, DeviceNotifyWindowHandle);
         if (_suspendResume == IntPtr.Zero) _log?.Warn($"message window: no suspend/resume notifications, error {Marshal.GetLastWin32Error()}");
@@ -163,16 +132,8 @@ public sealed partial class MessageWindow : IDisposable
         if (_displayState == IntPtr.Zero) _log?.Warn($"message window: no display on/off notifications, error {Marshal.GetLastWin32Error()}");
     }
 
-    private static IntPtr Proc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        MessageWindow? self;
-        lock (Gate) Live.TryGetValue(hwnd, out self);
-        // Messages that arrive before CreateWindowExW returns (WM_NCCREATE, WM_CREATE) have no instance yet.
-        return self != null ? self.Dispatch(hwnd, msg, wParam, lParam) : User32.DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-
     /// <summary>
-    /// <see cref="Proc"/> is a raw function pointer held by the window class, so an exception from a hook or event
+    /// The window procedure is a raw function pointer held by the window class, so an exception from a hook or event
     /// handler must not unwind through <c>user32!DispatchMessage</c>, which silently kills the process.
     /// </summary>
     private IntPtr Dispatch(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -193,7 +154,7 @@ public sealed partial class MessageWindow : IDisposable
         {
             case WmDisplayChange: DisplayChanged?.Invoke(); return IntPtr.Zero;
             case TrayCallback:
-                TrayMessage?.Invoke(Low(lParam), Low(wParam), High(wParam));
+                TrayMessage?.Invoke(Win32.LoWord(lParam), Win32.LoWord(wParam), Win32.HiWord(wParam));
                 return IntPtr.Zero;
             case WmPowerBroadcast:
                 if (wParam == (IntPtr)PbtApmSuspend) PowerChanged?.Invoke(false);
@@ -243,16 +204,7 @@ public sealed partial class MessageWindow : IDisposable
         if (was != null && was != on) DisplayPowerChanged?.Invoke(on);
     }
 
-    /// <summary>
-    /// Drops the class registration. UnregisterClassW fails while any window of the class is alive, so the flag follows
-    /// the call's result; otherwise a later MessageWindow would fail to register an existing class.
-    /// </summary>
-    private static void UnregisterClass(IntPtr instance) => _registered = !User32.UnregisterClassW(ClassName, instance);
-
     private static bool CloseApp(IntPtr lParam) => (lParam.ToInt64() & EndSessionCloseApp) != 0;
-
-    private static int Low(IntPtr v) => (short)(v.ToInt64() & 0xFFFF);
-    private static int High(IntPtr v) => (short)((v.ToInt64() >> 16) & 0xFFFF);
 
     public void Dispose()
     {
@@ -263,11 +215,6 @@ public sealed partial class MessageWindow : IDisposable
         if (_displayState != IntPtr.Zero) User32.UnregisterPowerSettingNotification(_displayState);
         WTSUnRegisterSessionNotification(Handle);
         User32.DestroyWindow(Handle);
-        lock (Gate)
-        {
-            Live.Remove(Handle);
-            // The last window unregisters the class; a later MessageWindow registers it again.
-            if (Live.Count == 0 && _registered) UnregisterClass(Kernel32.GetModuleHandleW(null));
-        }
+        Class.Release(Handle, _log);   // the last window unregisters the class; a later MessageWindow registers it again
     }
 }

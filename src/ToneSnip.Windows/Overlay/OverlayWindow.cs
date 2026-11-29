@@ -22,14 +22,8 @@ namespace ToneSnip.Windows.Overlay;
 /// </summary>
 public sealed class OverlayWindow : IDisposable
 {
-    private const string ClassName = "tonesnip-overlay";
-
-    // One registration per process with a static window procedure that finds the instance by HWND: a per-instance
-    // procedure would leave a second window routing its messages to the first instance's (possibly dead) delegate.
-    private static readonly Win32.WndProcDelegate StaticProc = Proc;   // static field: the class holds a raw function pointer to it
-    private static readonly Dictionary<IntPtr, OverlayWindow> Live = new();
-    private static readonly object Gate = new();
-    private static bool _registered;
+    /// <summary>One DC per window (CS_OWNDC): the paint path asks for it thousands of times.</summary>
+    private static readonly WindowClass<OverlayWindow> Class = new("tonesnip-overlay", Win32.CsOwnDc, (self, hwnd, msg, wParam, lParam) => self.Dispatch(hwnd, msg, wParam, lParam));
 
     private static readonly IntPtr CursorCross = User32.LoadCursorW(IntPtr.Zero, (IntPtr)Win32.IdcCross);
     private static readonly IntPtr CursorArrow = User32.LoadCursorW(IntPtr.Zero, (IntPtr)Win32.IdcArrow);
@@ -109,22 +103,10 @@ public sealed class OverlayWindow : IDisposable
         _updateRgn = Gdi32.CreateRectRgn(0, 0, 0, 0);
         _style = host.FrameStyle;
 
-        IntPtr instance = Kernel32.GetModuleHandleW(null);
         try
         {
-            lock (Gate)
-            {
-                if (!_registered) Register(instance);
-                Hwnd = User32.CreateWindowExW(Win32.WsExToolWindow | Win32.WsExTopmost, ClassName, host.WindowTitle, Win32.WsPopup,
-                                             bounds.Left, bounds.Top, bounds.Width, bounds.Height, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
-                if (Hwnd == IntPtr.Zero)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    if (Live.Count == 0) Unregister(instance);
-                    throw new InvalidOperationException("CreateWindowExW failed: " + error);
-                }
-                Live[Hwnd] = this;
-            }
+            Hwnd = Class.Create(this, Win32.WsExToolWindow | Win32.WsExTopmost, host.WindowTitle, Win32.WsPopup,
+                                bounds.Left, bounds.Top, bounds.Width, bounds.Height, log);
         }
         catch { Release(); throw; }   // the pin, the DIB section, the DC and the pens already exist by now
 
@@ -597,16 +579,8 @@ public sealed class OverlayWindow : IDisposable
 
     // ----- window procedure -----
 
-    private static IntPtr Proc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        OverlayWindow? self;
-        lock (Gate) Live.TryGetValue(hwnd, out self);
-        // Messages that arrive before CreateWindowExW returns (WM_NCCREATE, WM_CREATE) have no instance yet.
-        return self != null ? self.Dispatch(hwnd, msg, wParam, lParam) : User32.DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-
     /// <summary>
-    /// <see cref="Proc"/> is a raw function pointer held by the window class, so an exception must not unwind through
+    /// The window procedure is a raw function pointer held by the window class, so an exception must not unwind through
     /// <c>user32!DispatchMessage</c> (a silent process kill with the frozen desktop still on screen). Log it and ask
     /// the host to end the session.
     /// </summary>
@@ -657,7 +631,7 @@ public sealed class OverlayWindow : IDisposable
                 if (Win32.LoWord(wParam) != 0) _host.OnActivated(hwnd);      // the host tracks which window has the keyboard
                 return IntPtr.Zero;
             case Win32.WmDestroy:
-                lock (Gate) Live.Remove(hwnd);
+                Class.Forget(hwnd);
                 return IntPtr.Zero;
             default: return User32.DefWindowProcW(hwnd, msg, wParam, lParam);
         }
@@ -667,47 +641,12 @@ public sealed class OverlayWindow : IDisposable
     private int ScreenX(IntPtr lParam) => Win32.LoWord(lParam) + _bounds.Left;
     private int ScreenY(IntPtr lParam) => Win32.HiWord(lParam) + _bounds.Top;
 
-    private static void Register(IntPtr instance)
-    {
-        IntPtr className = Marshal.StringToHGlobalUni(ClassName);
-        try
-        {
-            var wc = new User32.WndClassEx
-            {
-                Size = (uint)Marshal.SizeOf<User32.WndClassEx>(),
-                Style = Win32.CsOwnDc,          // one DC per window: the paint path asks for it thousands of times
-                WndProc = Marshal.GetFunctionPointerForDelegate(StaticProc),
-                Instance = instance,
-                Cursor = IntPtr.Zero,           // no class cursor, so WM_SETCURSOR is ours to answer
-                ClassName = className,
-            };
-            if (User32.RegisterClassExW(ref wc) == 0) throw new InvalidOperationException("RegisterClassExW failed: " + Marshal.GetLastWin32Error());
-        }
-        finally { Marshal.FreeHGlobal(className); }
-        _registered = true;
-    }
-
-    /// <summary>
-    /// Drops the class registration. UnregisterClassW fails while any window of the class exists, so the flag follows
-    /// the call's result; otherwise the next snip would fail to register an existing class.
-    /// </summary>
-    private void Unregister(IntPtr instance)
-    {
-        _registered = !User32.UnregisterClassW(ClassName, instance);
-        if (_registered) _log?.Warn($"overlay: UnregisterClassW({ClassName}) failed: {Marshal.GetLastWin32Error()}");
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         if (Hwnd != IntPtr.Zero) User32.DestroyWindow(Hwnd);   // WM_DESTROY takes this window out of the instance map
-        lock (Gate)
-        {
-            Live.Remove(Hwnd);
-            // The last window unregisters the class; the next snip registers it again.
-            if (Live.Count == 0 && _registered) Unregister(Kernel32.GetModuleHandleW(null));
-        }
+        Class.Release(Hwnd, _log);   // the last window unregisters the class; the next snip registers it again
         Release();
     }
 
