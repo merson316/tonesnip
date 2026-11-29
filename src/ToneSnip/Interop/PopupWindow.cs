@@ -138,6 +138,19 @@ public class PopupWindow : Window
             App.Current.Log.Warn($"popup client {client.Width}x{client.Height} differs from the {r.Width}x{r.Height} window asked for");
     }
 
+    /// <summary>Places the window at the bottom right of the primary work area (of the primary monitor when that is
+    /// unreadable), <paramref name="insetDip"/> in to leave room for its shadow.</summary>
+    protected void PlaceBottomRight(int insetDip = 12)
+    {
+        if (_closed) return;
+        IntRect work = Native.PrimaryWorkArea();
+        if (work.IsEmpty) work = App.Current.PrimaryMonitor;
+        TargetArea = work;                      // before ContentSize, which measures at this area's Scale
+        (int w, int h) = ContentSize();
+        int inset = (int)(insetDip * Scale);
+        PlacePhysical(new IntRect(work.Right - w - inset, work.Bottom - h - inset, w, h));
+    }
+
     /// <summary>Shows the window (activating it only if requested) and runs <paramref name="placed"/> once the content
     /// is laid out, and again whenever it changes size.</summary>
     protected void ShowPopup(Action placed)

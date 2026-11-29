@@ -1,4 +1,3 @@
-using ToneSnip.App.Theme;
 using ToneSnip.Core.Annotate;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -503,13 +502,7 @@ public sealed partial class AnnotateBar : UserControl
         _bandFade?.Stop();
         _bandFade = null;
         BandContent.Opacity = 1;
-        if (!ThemeManager.AnimationsEnabled) return;
-        var fade = new DoubleAnimation { From = 0, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(BandFadeMs)) };
-        Storyboard.SetTarget(fade, BandContent);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        _bandFade = new Storyboard();
-        _bandFade.Children.Add(fade);
-        _bandFade.Begin();
+        _bandFade = Controls.Fades.Opacity(BandContent, 0, 1, BandFadeMs, easeOut: false);
     }
 
 #if TONESNIP_HARNESS

@@ -1,5 +1,4 @@
 using ToneSnip.App.Interop;
-using ToneSnip.App.Theme;
 using ToneSnip.Core.Capture;
 using ToneSnip.Core.Config;
 using ToneSnip.Core.Geometry;
@@ -217,19 +216,7 @@ public sealed partial class ToolbarWindow : PopupWindow
         _fade?.Stop();
         _fade = null;
         element.Opacity = 1;
-        if (!ThemeManager.AnimationsEnabled) return;
-        var fade = new DoubleAnimation
-        {
-            From = 0,
-            To = 1,
-            Duration = new Duration(TimeSpan.FromMilliseconds(FadeMs)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        Storyboard.SetTarget(fade, element);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        _fade = new Storyboard();
-        _fade.Children.Add(fade);
-        _fade.Begin();
+        _fade = Controls.Fades.Opacity(element, 0, 1, FadeMs, easeOut: true);
     }
 
     /// <summary>Arms (or disarms) "Copy text". Deferred like Close: with a selection already made, arming finishes the

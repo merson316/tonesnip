@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using ToneSnip.App.Capture;
 using ToneSnip.App.Output;
-using ToneSnip.App.Theme;
 using ToneSnip.Core.Annotate;
 using ToneSnip.Core.Config;
 using ToneSnip.Core.Diagnostics;
@@ -316,12 +315,7 @@ public sealed partial class ViewerWindow
 
     private void FadeHdrDoneOut()
     {
-        if (!ThemeManager.AnimationsEnabled) { ShowNote(HdrDone, false); return; }
-        var anim = new DoubleAnimation { From = 1, To = 0, Duration = new Duration(TimeSpan.FromMilliseconds(HdrDoneFadeMs)) };
-        Storyboard.SetTarget(anim, HdrDone);
-        Storyboard.SetTargetProperty(anim, "Opacity");
-        var sb = new Storyboard();
-        sb.Children.Add(anim);
+        if (Controls.Fades.Opacity(HdrDone, 1, 0, HdrDoneFadeMs, easeOut: false) is not { } sb) { ShowNote(HdrDone, false); return; }
         sb.Completed += (_, _) =>
         {
             if (!ReferenceEquals(_hdrDoneFade, sb)) return;
@@ -330,7 +324,6 @@ public sealed partial class ViewerWindow
             HdrDone.Opacity = 1;
         };
         _hdrDoneFade = sb;
-        sb.Begin();
     }
 
     /// <summary>Takes the note down at once, whatever stage it is at; the next write starts the two-second dwell over.</summary>

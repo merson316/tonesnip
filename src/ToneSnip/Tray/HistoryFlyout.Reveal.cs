@@ -149,12 +149,7 @@ public sealed partial class HistoryFlyout
         // Stop first: while a fade holds its end value, the local Opacity cannot be compared meaningfully.
         StopFade(actions);
         if (Math.Abs(actions.Opacity - to) < 0.001) return;
-        if (!Theme.ThemeManager.AnimationsEnabled) { actions.Opacity = to; return; }
-        var fade = new DoubleAnimation { To = to, Duration = new Duration(TimeSpan.FromMilliseconds(ActionFadeMs)), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        Storyboard.SetTarget(fade, actions);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        var story = new Storyboard();
-        story.Children.Add(fade);
+        if (Controls.Fades.Opacity(actions, null, to, ActionFadeMs, easeOut: true) is not { } story) { actions.Opacity = to; return; }
         // On landing, replace the held animation with a plain local value. The identity check matters because Stop()
         // also raises Completed, and a replaced fade must not undo its replacement.
         story.Completed += (_, _) =>
@@ -165,7 +160,6 @@ public sealed partial class HistoryFlyout
             actions.Opacity = to;
         };
         _actionFades[actions] = story;
-        story.Begin();
     }
 
     /// <summary>Stops any fade on these actions, keeping the current Opacity so the next fade continues from there.</summary>

@@ -1,7 +1,6 @@
 using ToneSnip.App.Capture;
 using ToneSnip.App.Interop;
 using ToneSnip.Core.Diagnostics;
-using ToneSnip.Core.Geometry;
 using Shell = ToneSnip.Windows.Shell;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -167,8 +166,9 @@ public sealed partial class ToastWindow : PopupWindow
         if (_dismissing || IsClosed) return;
         _dismissing = true;
         _dwell.Stop();
-        if (!Theme.ThemeManager.AnimationsEnabled) { CloseNow(); return; }
-        Fade(1, 0, CloseNow);
+        _fade?.Stop();
+        _fade = Controls.Fades.Opacity(Root, 1, 0, FadeMs, easeOut: true, done: CloseNow);
+        if (_fade == null) CloseNow();
     }
 
     /// <summary>Hides immediately and then closes, before a snip captures the desktop.</summary>
@@ -190,18 +190,8 @@ public sealed partial class ToastWindow : PopupWindow
         DispatcherQueue.TryEnqueue(Close);
     }
 
-    /// <summary>Bottom-right of the primary work area with a 12 px inset, the same corner as the Recent
-    /// flyout.</summary>
-    private void Place()
-    {
-        if (IsClosed) return;
-        IntRect work = Native.PrimaryWorkArea();
-        if (work.IsEmpty) work = App.Current.PrimaryMonitor;
-        TargetArea = work;                      // before ContentSize: it measures at this monitor's scale
-        (int w, int h) = ContentSize();
-        int inset = (int)(12 * Scale);
-        PlacePhysical(new IntRect(work.Right - w - inset, work.Bottom - h - inset, w, h));
-    }
+    /// <summary>The same corner as the Recent flyout.</summary>
+    private void Place() => PlaceBottomRight();
 
     /// <summary>The first layout pass places the card and fades it in; later passes only re-place it.</summary>
     private void OnPlaced()
@@ -211,27 +201,9 @@ public sealed partial class ToastWindow : PopupWindow
         if (_placed) return;
         _placed = true;
         // An opacity fade only; animating the window position is not practical.
-        if (!Theme.ThemeManager.AnimationsEnabled) { Root.Opacity = 1; return; }
-        Fade(0, 1, null);
-    }
-
-    private void Fade(double from, double to, Action? done)
-    {
         _fade?.Stop();
-        var animation = new DoubleAnimation
-        {
-            From = from,
-            To = to,
-            Duration = new Duration(TimeSpan.FromMilliseconds(FadeMs)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        Storyboard.SetTarget(animation, Root);
-        Storyboard.SetTargetProperty(animation, "Opacity");
-        var story = new Storyboard();
-        story.Children.Add(animation);
-        if (done != null) story.Completed += (_, _) => done();
-        _fade = story;
-        story.Begin();
+        _fade = Controls.Fades.Opacity(Root, 0, 1, FadeMs, easeOut: true);
+        if (_fade == null) Root.Opacity = 1;
     }
 
     private void RestartDwell()

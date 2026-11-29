@@ -191,13 +191,7 @@ public sealed partial class HistoryFlyout : PopupWindow
             Place();
             FocusFirstRow();
             // Fade only: the card is the window, so there is no slide.
-            if (!Theme.ThemeManager.AnimationsEnabled) { Root.Opacity = 1; return; }
-            var fade = new DoubleAnimation { From = 0, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(FadeMs)), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-            Storyboard.SetTarget(fade, Root);
-            Storyboard.SetTargetProperty(fade, "Opacity");
-            var story = new Storyboard();
-            story.Children.Add(fade);
-            story.Begin();
+            if (Controls.Fades.Opacity(Root, 0, 1, FadeMs, easeOut: true) == null) Root.Opacity = 1;
             return;
         }
         Place();
@@ -231,17 +225,8 @@ public sealed partial class HistoryFlyout : PopupWindow
         App.Current.Log.Debug($"flyout: work area {work.Width}x{work.Height} at {scale:0.##}x leaves {room:0} px for the list (caps 440 row / 520 grid)");
     }
 
-    /// <summary>Places the card at the bottom right of the primary work area, 12 px in to leave room for its shadow.</summary>
-    private void Place()
-    {
-        if (IsClosed) return;
-        IntRect work = Native.PrimaryWorkArea();
-        if (work.IsEmpty) work = App.Current.PrimaryMonitor;
-        TargetArea = work;                      // before ContentSize, which measures at this area's Scale
-        (int w, int h) = ContentSize();
-        int inset = (int)(12 * Scale);
-        PlacePhysical(new IntRect(work.Right - w - inset, work.Bottom - h - inset, w, h));
-    }
+    /// <summary>The same corner as the toast card.</summary>
+    private void Place() => PlaceBottomRight();
 
     /// <summary>Diffs the rows against the history by id: removes, inserts and moves rows and updates survivors in place,
     /// so containers (with their hover, focus and armed delete) are not rebuilt on every snip. Only the snips that pass
@@ -472,13 +457,7 @@ public sealed partial class HistoryFlyout : PopupWindow
         _bandFade?.Stop();
         _bandFade = null;
         DelayRow.Opacity = 1;
-        if (!Theme.ThemeManager.AnimationsEnabled) return;
-        var fade = new DoubleAnimation { From = 0, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(FadeMs)), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        Storyboard.SetTarget(fade, DelayRow);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        _bandFade = new Storyboard();
-        _bandFade.Children.Add(fade);
-        _bandFade.Begin();
+        _bandFade = Controls.Fades.Opacity(DelayRow, 0, 1, FadeMs, easeOut: true);
     }
 
     /// <summary>Shows the current delay on the pill: secondary text when none, primary when set, filled while the band
