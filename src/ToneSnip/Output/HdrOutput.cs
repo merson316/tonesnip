@@ -54,7 +54,7 @@ public static class HdrOutput
         var layers = r.Crops.Select(c => new HdrLayer(c.Bounds, c.Image, c.BaseExposure)).ToList();
         // The lasso mask is always applied first: the HDR crops still hold colour outside the lasso, which would
         // otherwise inflate the gain-map JPEG's range (it has no alpha).
-        HalfImage canvas = HdrCanvas.Build(r.Image, r.Region, layers, viewport, r.Exposure, r.Freeform, white);
+        HalfImage canvas = HdrCanvas.Build(r.Image, r.Region, layers, viewport, r.Exposure, r.Lasso, white);
         if (doc != null)
         {
             foreach (Shape sh in doc.Shapes) if (sh is RedactShape red) HdrRedaction.Apply(red, canvas, viewport, white);
@@ -71,7 +71,7 @@ public static class HdrOutput
             }
         }
         // Clips annotations to the lasso too when the setting asks for it.
-        if (r.Freeform != null && CaptureResult.ClipToLassoSetting()) HdrCanvas.ApplyLasso(canvas, viewport, r.Freeform);
+        if (r.Lasso is { } lasso && CaptureResult.ClipToLassoSetting()) lasso.ClearOutside(canvas, viewport.Left - r.Region.Left, viewport.Top - r.Region.Top);
         return (canvas, viewport, white);
     }
 

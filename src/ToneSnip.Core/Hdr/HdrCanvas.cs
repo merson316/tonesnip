@@ -18,7 +18,7 @@ public static class HdrCanvas
     /// <c>Compositor.Compose</c> produces it. The canvas covers <paramref name="viewport"/> ∩ <paramref name="region"/>,
     /// or the whole region when <paramref name="viewport"/> is empty.
     /// </summary>
-    public static HalfImage Build(BgraImage sdr, IntRect region, IReadOnlyList<HdrLayer> layers, IntRect viewport, float exposure, IReadOnlyList<(int X, int Y)>? lasso, float referenceWhiteNits)
+    public static HalfImage Build(BgraImage sdr, IntRect region, IReadOnlyList<HdrLayer> layers, IntRect viewport, float exposure, FreeformSpans? lasso, float referenceWhiteNits)
     {
         if (sdr.Width != region.Width || sdr.Height != region.Height) throw new ArgumentException("sdr composite must be region-sized");
         IntRect vp = viewport.IsEmpty ? region : viewport.Intersect(region);
@@ -65,7 +65,7 @@ public static class HdrCanvas
                 }
             });
         }
-        if (lasso != null) ApplyLasso(canvas, vp, lasso);
+        lasso?.ClearOutside(canvas, vp.Left - region.Left, vp.Top - region.Top);
         return canvas;
     }
 
@@ -75,20 +75,6 @@ public static class HdrCanvas
 
     /// <summary>A value a half float holds: NaN becomes 0, anything beyond ±<see cref="HalfMax"/> is clamped.</summary>
     public static float Finite(float v) => float.IsNaN(v) ? 0f : Math.Clamp(v, -HalfMax, HalfMax);
-
-    /// <summary>Clears every pixel outside the polygon (virtual-desktop frame, same as <paramref name="bounds"/> and every
-    /// <see cref="HdrLayer.Bounds"/>) to transparent black. Same rule as FreeformMask.</summary>
-    public static void ApplyLasso(HalfImage img, IntRect bounds, IReadOnlyList<(int X, int Y)> polygon)
-    {
-        if (polygon.Count < 3) return;
-        // FreeformMask's one-byte-per-pixel overload gives the same edge decisions without a full BGRA image.
-        var mask = new byte[img.Width * img.Height];
-        Array.Fill(mask, (byte)255);
-        FreeformMask.Apply(mask, img.Width, img.Height, bounds, polygon);
-        ushort[] d = img.Data;
-        for (int i = 0, n = img.Width * img.Height; i < n; i++)
-            if (mask[i] == 0) { d[i * 4] = 0; d[i * 4 + 1] = 0; d[i * 4 + 2] = 0; d[i * 4 + 3] = 0; }
-    }
 
     /// <summary>Puts the canvas on an opaque white at <paramref name="referenceWhiteNits"/>, in place — the HDR side of
     /// <see cref="Flatten.OnWhite"/> — for the UltraHDR JPEG, which has no alpha: its SDR base and its gain map then

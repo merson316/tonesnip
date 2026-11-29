@@ -99,29 +99,47 @@ public sealed class FreeformSpans
     /// <summary>Clears to zero every pixel of <paramref name="area"/> (image pixels, clipped to the image) that lies
     /// outside the polygon, in an image of this size with <paramref name="bpp"/> bytes a pixel. Pixels outside
     /// <paramref name="area"/> are not touched.</summary>
-    public void ClearOutside(byte[] data, int bpp, IntRect area)
-    {
-        if (_rowStart == null) return;
-        area = area.Intersect(new IntRect(0, 0, Width, Height));
-        if (area.IsEmpty) return;
-        for (int row = area.Top; row < area.Bottom; row++)
-        {
-            int rowOffset = row * Width;
-            int col = area.Left;
-            for (int k = _rowStart[row]; k < _rowStart[row + 1] && col < area.Right; k += 2)
-            {
-                int inL = Math.Min(_spans[k], area.Right);
-                if (inL > col) data.AsSpan((rowOffset + col) * bpp, (inL - col) * bpp).Clear();
-                col = Math.Max(col, _spans[k + 1]);
-            }
-            if (col < area.Right) data.AsSpan((rowOffset + col) * bpp, (area.Right - col) * bpp).Clear();
-        }
-    }
+    public void ClearOutside(byte[] data, int bpp, IntRect area) => Clear(data, bpp, Width, Height, 0, 0, area);
 
     /// <summary><see cref="ClearOutside(byte[], int, IntRect)"/> on a BGRA image of this size.</summary>
     public void ClearOutside(BgraImage image, IntRect area)
     {
         if (image.Width != Width || image.Height != Height) throw new ArgumentException($"image {image.Width}x{image.Height} is not the lasso's {Width}x{Height}", nameof(image));
         ClearOutside(image.Data, 4, area);
+    }
+
+    /// <summary>The same cut on a BGRA image that is the part of this lasso's image with its top-left at
+    /// (<paramref name="left"/>, <paramref name="top"/>), such as a crop of the snip: only <paramref name="area"/> (that
+    /// image's pixels) is cut. The spans of the whole image serve every part of it, so the lasso is not rasterised again
+    /// for each.</summary>
+    public void ClearOutside(BgraImage image, int left, int top, IntRect area) => Clear(image.Data, 4, image.Width, image.Height, left, top, area);
+
+    /// <summary>The same cut, alpha included, on the whole of a half-float image that is the part of this lasso's image
+    /// with its top-left at (<paramref name="left"/>, <paramref name="top"/>).</summary>
+    public void ClearOutside(HalfImage image, int left, int top) => Clear(image.Data, 4, image.Width, image.Height, left, top, new IntRect(0, 0, image.Width, image.Height));
+
+    /// <param name="data">A <paramref name="width"/> x <paramref name="height"/> image of <paramref name="channels"/>
+    /// values a pixel, whose top-left is (<paramref name="left"/>, <paramref name="top"/>) in this lasso's image.</param>
+    /// <param name="area">The pixels of <paramref name="data"/> to cut, clipped to it.</param>
+    private void Clear<T>(T[] data, int channels, int width, int height, int left, int top, IntRect area)
+    {
+        if (left < 0 || top < 0 || left + width > Width || top + height > Height)
+            throw new ArgumentOutOfRangeException(nameof(left), $"{width}x{height} at ({left}, {top}) is outside the lasso's {Width}x{Height}");
+        if (_rowStart == null) return;
+        area = area.Intersect(new IntRect(0, 0, width, height));
+        if (area.IsEmpty) return;
+        int right = area.Right + left;   // columns are the lasso's from here on
+        for (int row = area.Top; row < area.Bottom; row++)
+        {
+            int rowOffset = row * width - left;
+            int col = area.Left + left;
+            for (int k = _rowStart[row + top]; k < _rowStart[row + top + 1] && col < right; k += 2)
+            {
+                int inL = Math.Min(_spans[k], right);
+                if (inL > col) data.AsSpan((rowOffset + col) * channels, (inL - col) * channels).Clear();
+                col = Math.Max(col, _spans[k + 1]);
+            }
+            if (col < right) data.AsSpan((rowOffset + col) * channels, (right - col) * channels).Clear();
+        }
     }
 }

@@ -148,4 +148,46 @@ public class FreeformMaskTests
         spans.ClearOutside(img, new IntRect(0, 0, 4, 4));
         Assert.All(img.Data, b => Assert.Equal(9, b));
     }
+
+    [Fact]
+    public void A_parts_cut_with_the_whole_images_spans_matches_rasterising_the_lasso_for_that_part()
+    {
+        var rng = new Random(13);
+        var region = new IntRect(300, -40, 57, 44);
+        for (int t = 0; t < 300; t++)
+        {
+            List<(int X, int Y)> pts = RandomLasso(rng, region);
+            FreeformSpans whole = FreeformSpans.Build(region.Width, region.Height, region, pts);
+            int left = rng.Next(0, region.Width), top = rng.Next(0, region.Height);
+            var part = new IntRect(region.Left + left, region.Top + top, rng.Next(1, region.Width - left + 1), rng.Next(1, region.Height - top + 1));
+            var area = IntRect.FromLtrb(rng.Next(-5, part.Width), rng.Next(-5, part.Height), rng.Next(0, part.Width + 5), rng.Next(0, part.Height + 5));
+
+            // BGRA: as the part's own spans would cut it (how a crop was cut before).
+            var source = new byte[part.Width * part.Height * 4];
+            rng.NextBytes(source);
+            var want = new BgraImage(part.Width, part.Height, (byte[])source.Clone());
+            FreeformSpans.Build(part.Width, part.Height, part, pts).ClearOutside(want, area);
+            var got = new BgraImage(part.Width, part.Height, (byte[])source.Clone());
+            whole.ClearOutside(got, left, top, area);
+            Assert.Equal(want.Data, got.Data);
+
+            // Half floats: as the HDR canvas's byte mask cut them, every channel of a pixel outside.
+            var half = new HalfImage(part.Width, part.Height);
+            for (int i = 0; i < half.Data.Length; i++) half.Data[i] = (ushort)rng.Next(1, 65536);
+            ushort[] wantHalf = (ushort[])half.Data.Clone();
+            var mask = Enumerable.Repeat((byte)255, part.Width * part.Height).ToArray();
+            FreeformMask.Apply(mask, part.Width, part.Height, part, pts);
+            for (int i = 0; i < mask.Length; i++) if (mask[i] == 0) Array.Clear(wantHalf, i * 4, 4);
+            whole.ClearOutside(half, left, top);
+            Assert.Equal(wantHalf, half.Data);
+        }
+    }
+
+    [Fact]
+    public void A_part_outside_the_lassos_image_is_refused()
+    {
+        FreeformSpans spans = FreeformSpans.Build(10, 10, new IntRect(0, 0, 10, 10), new List<(int, int)> { (0, 0), (9, 0), (0, 9) });
+        Assert.Throws<ArgumentOutOfRangeException>(() => spans.ClearOutside(BgraImage.Blank(4, 4), 7, 0, new IntRect(0, 0, 4, 4)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => spans.ClearOutside(new HalfImage(4, 4), -1, 0));
+    }
 }

@@ -236,7 +236,7 @@ public sealed class EditorSurface : UserControl
 
     public void Load(CaptureResult result, uint accent)
     {
-        _result = result; _accent = accent; _original = result.Image; _zebraCrops = null; _exposureLasso = null;
+        _result = result; _accent = accent; _original = result.Image; _zebraCrops = null;
         var doc = new AnnotationDoc { Current = App.Current.Settings.Annotate.ToStyle(accent), Private = App.Current.Settings.Annotate.PrivacyMode, Exposure = result.Exposure };
         // The overlay's shapes are in virtual-desktop pixels, so re-base them into the image's frame. Their ids are
         // re-stamped so new shapes drawn here cannot collide with them.
@@ -633,7 +633,7 @@ public sealed class EditorSurface : UserControl
         _checkerBrush?.Dispose(); _checkerBrush = null;
         _checker?.Dispose(); _checker = null;
         _upload = null;
-        _target = null; _baseView = null; _original = null; _lasso = null; _lassoSpans = null; _exposureLasso = null; _result = null; _zebraCrops = null;
+        _target = null; _baseView = null; _original = null; _result = null; _zebraCrops = null;
         _canvas.RemoveFromVisualTree();
         _host.Children.Clear();
         Content = null;
@@ -658,19 +658,11 @@ public sealed class EditorSurface : UserControl
         // takes its alpha from the image) would have black corners.
         _result.Retonemap(_original, multiplier, App.Current.Settings);
         // The copy restores pixels outside the lasso, so cut them again as CaptureResult.Build does (ApplyLasso
-        // does not when annotate.clipToLasso is off). The spans are built on the first pass and reused by every later
-        // one: rasterising the lasso again on each slider step cost as much as a small crop's tonemap.
-        if (LassoFits)
-        {
-            _exposureLasso ??= Core.Imaging.FreeformSpans.Build(_original.Width, _original.Height, _result.Region, _result.Freeform!);
-            _exposureLasso.ClearOutside(_original, Full);
-        }
+        // does not when annotate.clipToLasso is off), with the spans the snip was built with: rasterising the lasso
+        // again on each slider step cost as much as a small crop's tonemap.
+        if (LassoFits) _result.Lasso!.ClearOutside(_original, Full);
         return true;
     }
-
-    /// <summary>The lasso rasterised over the whole image, for <see cref="Tonemap"/>. Only the exposure loop touches it,
-    /// one pass at a time; reset when another snip is loaded.</summary>
-    private Core.Imaging.FreeformSpans? _exposureLasso;
 
     /// <summary>UI-thread half of a re-expose: the base pixels changed, so cached redaction tiles are stale.</summary>
     private void Apply(float multiplier)
@@ -698,22 +690,12 @@ public sealed class EditorSurface : UserControl
     private void ApplyLasso(BgraImage target, IntRect area)
     {
         if (!LassoFits || !App.Current.Settings.Annotate.ClipToLasso) return;
-        _lasso ??= _result!.Freeform!.Select(p => (p.X - _result.Region.Left, p.Y - _result.Region.Top)).ToArray();
-        // Rasterised once per view and reused by every paint, rather than scanned against the whole polygon each time.
-        if (_lassoSpans == null || _lassoSpansFor != View)
-        {
-            _lassoSpans = Core.Imaging.FreeformSpans.Build(View.Width, View.Height, View, _lasso);
-            _lassoSpansFor = View;
-        }
-        _lassoSpans.ClearOutside(target, area);
+        // The snip's own spans, rasterised once when it was built, cut any view (crop) of it.
+        _result!.Lasso!.ClearOutside(target, View.Left, View.Top, area);
     }
-    private (int X, int Y)[]? _lasso;
-    /// <summary>The lasso's inside spans for <see cref="_lassoSpansFor"/>, the view (crop) they were built for.</summary>
-    private Core.Imaging.FreeformSpans? _lassoSpans;
-    private IntRect _lassoSpansFor;
 
     /// <summary>The result has a lasso and the image is still in the lasso's frame (a snip saved cropped is not).</summary>
-    private bool LassoFits => _result?.Freeform != null && _original != null
+    private bool LassoFits => _result?.Lasso != null && _original != null
         && _original.Width == _result.Region.Width && _original.Height == _result.Region.Height;
 
     // ----- input -----

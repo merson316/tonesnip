@@ -52,7 +52,7 @@ public class HdrCanvasTests
     {
         BgraImage sdr = Flat(20, 20, 255, 255, 255);
         var lasso = new List<(int X, int Y)> { (0, 0), (19, 0), (0, 19) };   // upper-left triangle, region frame
-        HalfImage h = HdrCanvas.Build(sdr, new IntRect(0, 0, 20, 20), Array.Empty<HdrLayer>(), new IntRect(5, 5, 10, 10), 1f, lasso, 80f);
+        HalfImage h = HdrCanvas.Build(sdr, new IntRect(0, 0, 20, 20), Array.Empty<HdrLayer>(), new IntRect(5, 5, 10, 10), 1f, FreeformSpans.Build(20, 20, new IntRect(0, 0, 20, 20), lasso), 80f);
         Assert.Equal(10, h.Width); Assert.Equal(10, h.Height);
         Assert.Equal(1f, Px(h, 0, 0).A);      // (5,5) inside the triangle
         Assert.Equal(0f, Px(h, 9, 9).A);      // (14,14) outside
@@ -66,13 +66,13 @@ public class HdrCanvasTests
         var region = new IntRect(1000, 500, 20, 20);
         BgraImage sdr = Flat(20, 20, 255, 255, 255);
         var lassoDesktop = new List<(int X, int Y)> { (1000, 500), (1019, 500), (1000, 519) };   // upper-left triangle, desktop frame
-        HalfImage h = HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), region, 1f, lassoDesktop, 80f);
+        HalfImage h = HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), region, 1f, FreeformSpans.Build(20, 20, region, lassoDesktop), 80f);
         Assert.Equal(1f, Px(h, 2, 2).A);      // well inside the triangle
         Assert.Equal(0f, Px(h, 17, 17).A);    // well outside
 
         // The same triangle in region-local coordinates lands nowhere near (2,2).
         var lassoLocal = new List<(int X, int Y)> { (0, 0), (19, 0), (0, 19) };
-        HalfImage hLocal = HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), region, 1f, lassoLocal, 80f);
+        HalfImage hLocal = HdrCanvas.Build(sdr, region, Array.Empty<HdrLayer>(), region, 1f, FreeformSpans.Build(20, 20, region, lassoLocal), 80f);
         Assert.Equal(0f, Px(hLocal, 2, 2).A);
     }
 

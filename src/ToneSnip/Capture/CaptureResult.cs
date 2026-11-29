@@ -67,7 +67,7 @@ public sealed class CaptureResult
         if (fresh != null) { _png = fresh; _pngOf = target; }
         if (_png == null) return;
         // A cropped render is no longer in the region's frame, and its lasso is already baked into its pixels.
-        if (Output != null && (Output.Width != Region.Width || Output.Height != Region.Height)) Freeform = null;
+        if (Output != null && (Output.Width != Region.Width || Output.Height != Region.Height)) { Freeform = null; Lasso = null; }
         _image = null;
         _pngOf = null;
         Crops.Clear();
@@ -122,7 +122,8 @@ public sealed class CaptureResult
         BgraImage baseImg = viewport == Region ? Image : Image.Crop(viewport.Offset(-Region.Left, -Region.Top));
         var target = BgraImage.Uninitialized(baseImg.Width, baseImg.Height);   // the render copies the whole base in first
         Annotate.ShapeRenderer.Render(Doc, baseImg, viewport, target, null, accent);
-        if (Freeform != null && ClipToLassoSetting()) FreeformMask.Apply(target, viewport, Freeform);   // annotations are clipped to the lasso like the pixels are
+        if (Lasso is { } lasso && ClipToLassoSetting())   // annotations are clipped to the lasso like the pixels are
+            lasso.ClearOutside(target, viewport.Left - Region.Left, viewport.Top - Region.Top, new IntRect(0, 0, target.Width, target.Height));
         return target;
     }
 
@@ -165,6 +166,11 @@ public sealed class CaptureResult
 
     /// <summary>The freeform lasso, in the same frame as <see cref="Region"/>, when the snip was one; shapes are clipped to it.</summary>
     public IReadOnlyList<(int X, int Y)>? Freeform { get; private set; }
+    /// <summary><see cref="Freeform"/> rasterised for <see cref="Region"/>, once, when the snip is built: the composite,
+    /// the rendered image, the HDR file and the editor all cut with it (any part of the region, see
+    /// <see cref="FreeformSpans.ClearOutside(BgraImage, int, int, IntRect)"/>) rather than each rasterising the lasso
+    /// again.</summary>
+    public FreeformSpans? Lasso { get; private set; }
     /// <summary>Set by the app: reads the live `annotate.clipToLasso` setting.</summary>
     public static Func<bool> ClipToLassoSetting { get; set; } = () => true;
 
@@ -216,8 +222,9 @@ public sealed class CaptureResult
                 hdr--;
             }
         }
-        if (freeform != null) FreeformMask.Apply(image, region, freeform);
-        return new CaptureResult { Image = image, Region = region, AnyHdr = hdr > 0, Crops = crops, Doc = doc, Exposure = exposure, Freeform = freeform };
+        FreeformSpans? lasso = freeform == null ? null : FreeformSpans.Build(region.Width, region.Height, region, freeform);
+        lasso?.ClearOutside(image, new IntRect(0, 0, image.Width, image.Height));
+        return new CaptureResult { Image = image, Region = region, AnyHdr = hdr > 0, Crops = crops, Doc = doc, Exposure = exposure, Freeform = freeform, Lasso = lasso };
     }
 
     /// <summary>Set by the app: where a frame that could not be read while building a snip is reported.</summary>
