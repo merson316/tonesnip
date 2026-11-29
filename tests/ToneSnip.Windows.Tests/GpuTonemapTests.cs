@@ -127,6 +127,25 @@ public sealed class GpuTonemapTests(Warp warp) : IClassFixture<Warp>
         Assert.False(frame.TrySample(0, 30, out _, out _, out _));
     }
 
+    /// <summary>The readout serves moves from the tile it read last: every pixel of a frame wider than a tile, and of
+    /// one smaller than a tile, reads what the frame holds, in the order a pointer sweeps it.</summary>
+    [Fact]
+    public void Every_sample_matches_the_frame_through_the_cached_tiles()
+    {
+        foreach ((int w, int h) in new[] { (75, 41), (20, 10) })
+        {
+            HalfImage scene = Images.Scene(w, h);
+            using GpuHdrFrame frame = warp.Upload(scene);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = y % 2 == 0 ? x : w - 1 - x;   // back and forth, so the tiles are left on both sides
+                    Assert.True(frame.TrySample(sx, y, out float r, out float g, out float b));
+                    Assert.Equal(scene.Sample(sx, y), (r, g, b));
+                }
+        }
+    }
+
     /// <summary>Auto exposure's samples, in the crop's row-major order, whatever the step does at a row's end.</summary>
     [Fact]
     public void Luminances_match_the_cpu_frame_at_every_step()

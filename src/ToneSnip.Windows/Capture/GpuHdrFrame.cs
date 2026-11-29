@@ -40,21 +40,38 @@ public sealed unsafe class GpuHdrFrame : IHdrFrame
     public int Height { get; }
     public bool Readable => _frame != null && !_gpu.Lost;
 
+    /// <summary>The pixels last read back around the cursor, <see cref="TileSize"/> square (less at the frame's edges),
+    /// as RGBA half bits. The frame's texture never changes once kept, so a move inside the tile is answered from here
+    /// without the device; a move out of it reads the tile around the new point.</summary>
+    private sealed record PixelTile(IntRect Rect, ushort[] Rgba);
+    private volatile PixelTile? _tile;
+    private const int TileSize = GpuTonemapper.MaxTile;
+
     public bool TrySample(int x, int y, out float r, out float g, out float b)
     {
         r = g = b = 0;
         if (!Readable || (uint)x >= (uint)Width || (uint)y >= (uint)Height) return false;
+        if (_tile is { } kept && kept.Rect.Contains(x, y)) { Sample(kept, x, y, out r, out g, out b); return true; }
         if (!Monitor.TryEnter(_gpu.Gate)) return false;
         try
         {
             if (_frame == null) return false;
-            (ushort hr, ushort hg, ushort hb) = _gpu.ReadPixel(_frame, x, y);
-            r = Transfer.HalfToFloat(hr); g = Transfer.HalfToFloat(hg); b = Transfer.HalfToFloat(hb);
+            int left = Math.Clamp(x - TileSize / 2, 0, Math.Max(0, Width - TileSize)), top = Math.Clamp(y - TileSize / 2, 0, Math.Max(0, Height - TileSize));
+            var rect = new IntRect(left, top, Math.Min(TileSize, Width - left), Math.Min(TileSize, Height - top));
+            var tile = new PixelTile(rect, _gpu.ReadTile(_frame, rect));
+            _tile = tile;
+            Sample(tile, x, y, out r, out g, out b);
             return true;
         }
         catch (Exception e) when (_gpu.IsDeviceLoss(e)) { _gpu.Lose(e); return false; }
         catch (Exception e) { _gpu.ReadoutFailed(e); return false; }
         finally { _gpu.Settle(); Monitor.Exit(_gpu.Gate); }
+    }
+
+    private static void Sample(PixelTile tile, int x, int y, out float r, out float g, out float b)
+    {
+        int i = ((y - tile.Rect.Top) * tile.Rect.Width + x - tile.Rect.Left) * 4;
+        r = Transfer.HalfToFloat(tile.Rgba[i]); g = Transfer.HalfToFloat(tile.Rgba[i + 1]); b = Transfer.HalfToFloat(tile.Rgba[i + 2]);
     }
 
     /// <summary>Exact: every pixel of the rectangle is counted.</summary>
@@ -221,6 +238,7 @@ public sealed unsafe class GpuHdrFrame : IHdrFrame
     {
         ID3D11Texture2D? frame = Interlocked.Exchange(ref _frame, null);
         if (frame == null) return false;
+        _tile = null;
         _outUav?.Dispose(); _outUav = null;
         _out?.Dispose(); _out = null;
         _srv?.Dispose(); _srv = null;

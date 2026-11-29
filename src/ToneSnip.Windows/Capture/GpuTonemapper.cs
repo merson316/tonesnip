@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using ToneSnip.Core.Color;
 using ToneSnip.Core.Diagnostics;
+using ToneSnip.Core.Geometry;
 using ToneSnip.Core.Hdr;
 using ToneSnip.Core.Tonemap;
 using Vortice.Direct3D11;
@@ -414,18 +415,24 @@ public sealed unsafe class GpuTonemapper
     /// <paramref name="height"/> rows.</summary>
     internal static int HalfBandRows(int width, int height) => ReadbackBand.Rows(width, height, 8, BandBytes);
 
-    /// <summary>One pixel of a frame, as half-float bits.</summary>
-    internal (ushort R, ushort G, ushort B) ReadPixel(ID3D11Texture2D frame, int x, int y)
+    /// <summary>The largest tile <see cref="ReadTile"/> reads, a side.</summary>
+    internal const int MaxTile = 32;
+
+    /// <summary>A small rectangle of a frame (at most <see cref="MaxTile"/> square), as RGBA half bits, row by row.</summary>
+    internal ushort[] ReadTile(ID3D11Texture2D frame, IntRect rect)
     {
-        _pixelStaging ??= Device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, 1, 1, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
-        Context.CopySubresourceRegion(_pixelStaging, 0, 0, 0, 0, frame, 0, new Vortice.Mathematics.Box(x, y, 0, x + 1, y + 1, 1));
+        if (rect.IsEmpty || rect.Width > MaxTile || rect.Height > MaxTile) throw new ArgumentOutOfRangeException(nameof(rect), $"{rect} is not a tile of at most {MaxTile} square");
+        _pixelStaging ??= Device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, MaxTile, MaxTile, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+        Context.CopySubresourceRegion(_pixelStaging, 0, 0, 0, 0, frame, 0, new Vortice.Mathematics.Box(rect.Left, rect.Top, 0, rect.Right, rect.Bottom, 1));
+        var rgba = new ushort[rect.Width * rect.Height * 4];
         MappedSubresource m = Context.Map(_pixelStaging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
         try
         {
-            ushort* h = (ushort*)m.DataPointer;
-            return (h[0], h[1], h[2]);
+            for (int r = 0; r < rect.Height; r++)
+                new ReadOnlySpan<ushort>((byte*)m.DataPointer + (long)r * m.RowPitch, rect.Width * 4).CopyTo(rgba.AsSpan(r * rect.Width * 4));
         }
         finally { Context.Unmap(_pixelStaging, 0); }
+        return rgba;
     }
 
     /// <summary>Peak and mean luminance in nits over a rectangle of <paramref name="src"/>, every pixel counted: one
