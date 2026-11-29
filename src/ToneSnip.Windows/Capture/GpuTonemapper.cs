@@ -387,29 +387,14 @@ public sealed unsafe class GpuTonemapper
     /// </summary>
     internal void ReadBgra(ID3D11Texture2D src, int width, int height, byte[] dst, int dstWidth, int x, int y)
     {
-        int rows = ReadbackBand.Rows(width, height, 4, BandBytes), bands = (height + rows - 1) / rows;
+        int rows = ReadbackBand.Rows(width, height, 4, BandBytes);
         EnsureBands(width, rows);
-        void Issue(int band)
+        ScreenCapture.CopyBands(Context, src, _bgraBands, width, height, rows, (top, h, data, pitch) =>
         {
-            int top = band * rows, h = Math.Min(rows, height - top);
-            Context.CopySubresourceRegion(_bgraBands[band & 1]!, 0, 0, 0, 0, src, 0, new Vortice.Mathematics.Box(0, top, 0, width, top + h, 1));
-        }
-        Issue(0);
-        if (bands > 1) Issue(1);
-        for (int band = 0; band < bands; band++)
-        {
-            ID3D11Texture2D staging = _bgraBands[band & 1]!;
-            int top = band * rows, h = Math.Min(rows, height - top);
-            MappedSubresource m = Context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);   // waits for the copy
-            try
-            {
-                fixed (byte* d = dst)
-                    for (int r = 0; r < h; r++)
-                        Buffer.MemoryCopy((byte*)m.DataPointer + (long)r * m.RowPitch, d + ((long)(y + top + r) * dstWidth + x) * 4, (long)width * 4, (long)width * 4);
-            }
-            finally { Context.Unmap(staging, 0); }
-            if (band + 2 < bands) Issue(band + 2);
-        }
+            fixed (byte* d = dst)
+                for (int r = 0; r < h; r++)
+                    Buffer.MemoryCopy((byte*)data + (long)r * pitch, d + ((long)(y + top + r) * dstWidth + x) * 4, (long)width * 4, (long)width * 4);
+        });
     }
 
     /// <summary>Makes the two bands at least <paramref name="width"/> x <paramref name="rows"/>, keeping the ones there

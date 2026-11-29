@@ -432,26 +432,38 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         {
             for (int i = 0; i < staging.Length; i++)
                 staging[i] = device.CreateTexture2D(new Texture2DDescription(format, (uint)width, (uint)bandRows, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
-            void Issue(int band)
-            {
-                int top = band * bandRows, h = Math.Min(bandRows, height - top);
-                context.CopySubresourceRegion(staging[band & 1]!, 0, 0, 0, 0, source, 0, new Vortice.Mathematics.Box(0, top, 0, width, top + h, 1));
-            }
-            Issue(0);
-            if (bands > 1) Issue(1);
-            for (int band = 0; band < bands; band++)
-            {
-                ID3D11Texture2D s = staging[band & 1]!;
-                int top = band * bandRows, h = Math.Min(bandRows, height - top);
-                MappedSubresource m = context.Map(s, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);   // waits for the copy
-                try { rows(top, h, m.DataPointer, (int)m.RowPitch); }
-                finally { context.Unmap(s, 0); }
-                if (band + 2 < bands) Issue(band + 2);
-            }
+            CopyBands(context, source, staging, width, height, bandRows, rows);
         }
         finally
         {
             foreach (ID3D11Texture2D? s in staging) s?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The readback loop under <see cref="ReadBands"/> and <see cref="GpuTonemapper.ReadBgra"/>: the top-left
+    /// <paramref name="width"/> x <paramref name="height"/> of <paramref name="source"/>, <paramref name="bandRows"/>
+    /// rows at a time, alternating between the two <paramref name="staging"/> textures (one is enough for a single
+    /// band), each at least that size. While one band is read, the GPU copies the next. Called with the device lock held.
+    /// </summary>
+    internal static void CopyBands(ID3D11DeviceContext context, ID3D11Texture2D source, ID3D11Texture2D?[] staging, int width, int height, int bandRows, FrameRows rows)
+    {
+        int bands = (height + bandRows - 1) / bandRows;
+        void Issue(int band)
+        {
+            int top = band * bandRows, h = Math.Min(bandRows, height - top);
+            context.CopySubresourceRegion(staging[band & 1]!, 0, 0, 0, 0, source, 0, new Vortice.Mathematics.Box(0, top, 0, width, top + h, 1));
+        }
+        Issue(0);
+        if (bands > 1) Issue(1);
+        for (int band = 0; band < bands; band++)
+        {
+            ID3D11Texture2D s = staging[band & 1]!;
+            int top = band * bandRows, h = Math.Min(bandRows, height - top);
+            MappedSubresource m = context.Map(s, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);   // waits for the copy
+            try { rows(top, h, m.DataPointer, (int)m.RowPitch); }
+            finally { context.Unmap(s, 0); }
+            if (band + 2 < bands) Issue(band + 2);
         }
     }
 
