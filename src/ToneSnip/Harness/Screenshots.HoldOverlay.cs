@@ -25,7 +25,7 @@ internal static partial class Screenshots
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _primary.Left, _primary.Top, _primary.Width, _primary.Height, false, 80f, 80f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, null, frame) };
         // The plain flow: the "annotate" flows would stop at the tool row instead of ending the snip screen.
-        var session = new Overlay.OverlaySession(outputs, null!, _primary, SnipMode.Freeform, app.Settings with { AfterSelect = "save" }, app.Log);
+        var session = new Overlay.OverlaySession(outputs, app.Grabber, _primary, SnipMode.Freeform, app.Settings with { AfterSelect = "save" }, app.Log);
         Task<Overlay.OverlayOutcome> done = session.Show();
         // Over the snip screen, so the move reaches only this process's window.
         User32.SetCursorPos(_primary.Left + _primary.Width / 2, _primary.Top + _primary.Height / 2);
@@ -55,7 +55,7 @@ internal static partial class Screenshots
         {
             new(info, new Core.Hdr.HalfFrame(SyntheticHalf(_primary.Width, _primary.Height)), SyntheticImage(_primary.Width, _primary.Height)),
         };
-        var session = new Overlay.OverlaySession(outputs, null!, _primary, SnipMode.Rectangle, app.Settings with { AfterSelect = "annotate" }, app.Log);
+        var session = new Overlay.OverlaySession(outputs, app.Grabber, _primary, SnipMode.Rectangle, app.Settings with { AfterSelect = "annotate" }, app.Log);
         Task<Overlay.OverlayOutcome> done = session.Show();
         User32.SetCursorPos(_primary.Left + _primary.Width / 2, _primary.Top + _primary.Height / 2);
         Console.WriteLine("hold: snip screen up over the synthetic picture");

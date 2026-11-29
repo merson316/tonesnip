@@ -67,11 +67,11 @@ public partial class App
             Runtime = RuntimeInformation.FrameworkDescription,
             Monitors = KnownOutputs.Select(o => new DiagnosticsMonitor(o, Native.ScaleAt(o.Bounds))).ToList(),
             Hotkeys = hotkeys,
-            // The grabber's own answer, which honours TONESNIP_GPU_TONEMAP; the harnesses' holds have no grabber.
-            GpuTonemap = Grabber is { } g ? g.UseGpu() : Settings.Hdr.GpuTonemap,
+            // The grabber's own answer, which honours TONESNIP_GPU_TONEMAP.
+            GpuTonemap = Grabber.UseGpu(),
             CaptureSupported = ScreenCapture.Supported,
             CapturePointer = Settings.CaptureCursor,
-            GdiFallbacks = Grabber is { } grabber ? grabber.LastFallbacks : Array.Empty<string>(),
+            GdiFallbacks = Grabber.LastFallbacks,
             Now = DateTime.Now,
             LogLines = Array.Empty<string>(),
         };

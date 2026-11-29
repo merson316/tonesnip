@@ -388,7 +388,7 @@ internal static partial class Screenshots
         App app = App.Current;
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _primary.Left, _primary.Top, _primary.Width, _primary.Height, true, 80f, 400f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, new Core.Hdr.HalfFrame(SyntheticHalf(8, 8)), BgraImage.Blank(8, 8)) };
-        var session = new Overlay.OverlaySession(outputs, null!, _primary, SnipMode.Rectangle, app.Settings, app.Log);
+        var session = new Overlay.OverlaySession(outputs, app.Grabber, _primary, SnipMode.Rectangle, app.Settings, app.Log);
         var toolbar = new Overlay.ToolbarWindow(session, _primary);
         try
         {

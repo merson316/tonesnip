@@ -85,7 +85,7 @@ internal static partial class Screenshots
         var frame = TextImage(_primary.Width, _primary.Height);
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _primary.Left, _primary.Top, _primary.Width, _primary.Height, false, 80f, 80f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, null, frame) };
-        var session = new Overlay.OverlaySession(outputs, null!, _primary, SnipMode.Rectangle, app.Settings with { AfterSelect = "save" }, app.Log);
+        var session = new Overlay.OverlaySession(outputs, app.Grabber, _primary, SnipMode.Rectangle, app.Settings with { AfterSelect = "save" }, app.Log);
         Task<Overlay.OverlayOutcome> done = session.Show();
         var lines = new List<string>();
         try

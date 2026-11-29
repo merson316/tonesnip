@@ -162,7 +162,7 @@ internal static class LeakTest
     {
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _monitor.Left, _monitor.Top, _monitor.Width, _monitor.Height, false, 80f, 400f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, null, BgraImage.Blank(8, 8)) };
-        var session = new Overlay.OverlaySession(outputs, null!, _monitor, SnipMode.Rectangle, App.Current.Settings, App.Current.Log);
+        var session = new Overlay.OverlaySession(outputs, App.Current.Grabber, _monitor, SnipMode.Rectangle, App.Current.Settings, App.Current.Log);
         var toolbar = new Overlay.ToolbarWindow(session, _monitor);
         tracked.Add(new WeakReference<object>(toolbar));
         tracked.Add(new WeakReference<object>(session));

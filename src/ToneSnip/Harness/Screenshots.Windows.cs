@@ -164,10 +164,10 @@ internal static partial class Screenshots
     private static async Task CaptureToolbar(string dir, string theme)
     {
         // No capture: the overlay windows are never created. An 8x8 half-float frame makes the session report HDR so
-        // the exposure and zebra controls appear; the null grabber is only reached by moving the exposure slider.
+        // the exposure and zebra controls appear.
         var info = new OutputInfo(0, @"\\.\DISPLAY1", _primary.Left, _primary.Top, _primary.Width, _primary.Height, true, 80f, 400f, "Primary");
         var outputs = new List<CapturedOutput> { new(info, new Core.Hdr.HalfFrame(SyntheticHalf(8, 8)), BgraImage.Blank(8, 8)) };
-        var session = new Overlay.OverlaySession(outputs, null!, _primary, SnipMode.Rectangle, App.Current.Settings, App.Current.Log);
+        var session = new Overlay.OverlaySession(outputs, App.Current.Grabber, _primary, SnipMode.Rectangle, App.Current.Settings, App.Current.Log);
         var toolbar = new Overlay.ToolbarWindow(session, _primary);
         try
         {

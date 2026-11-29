@@ -181,12 +181,10 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             (int cx, int cy) = Native.CursorPos();
             Cursor = (cx, cy);
             OverlayWindow? focus = null;
-            FrameGrabber? pool = grabber;   // the leak and screenshot harnesses build a session with none
             foreach (CapturedOutput o in _outputs)
             {
                 // The annotated back buffer is a full-monitor image, so it comes from the grabber's pool too.
-                var w = new OverlayWindow(o.Info.Bounds, o.Sdr, this, log,
-                                          pool == null ? null : (bw, bh) => pool.BackBuffer(o.Info, bw, bh));
+                var w = new OverlayWindow(o.Info.Bounds, o.Sdr, this, log, (bw, bh) => grabber.BackBuffer(o.Info, bw, bh));
                 _windows.Add(w);
                 _byMonitor[o.Info.Bounds] = o;
                 _byHwnd[w.Hwnd] = w;
