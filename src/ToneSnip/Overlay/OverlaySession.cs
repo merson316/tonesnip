@@ -276,7 +276,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
             {
                 if (o.ReadableHdr is not { } frame) continue;
                 // A lost frame keeps the image it last had; the loss is logged where it was found.
-                try { frame.Tonemap(grabber.CurveFor(o.Info, settings.Exposure * e), new IntRect(0, 0, o.Info.Width, o.Info.Height), o.Sdr, 0, 0); }
+                try { frame.Tonemap(settings.CurveFor(o.Info, settings.Exposure * e), new IntRect(0, 0, o.Info.Width, o.Info.Height), o.Sdr, 0, 0); }
                 catch (HdrFrameLostException) { }
             }
         });
@@ -357,7 +357,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
     {
         if (_edit is not { } edit || !edit.Doc.Zebra || _zebraFailed) return;
         if (!_byMonitor.TryGetValue(monitor, out CapturedOutput? o) || o.ReadableHdr is not { } frame) return;
-        float white = (settings.SdrWhiteNits ?? o.Info.SdrWhiteNits) / 80f, exposure = settings.Exposure * edit.Doc.Exposure;
+        float white = settings.SdrWhiteFor(o.Info) / Core.Color.Transfer.NitsPerUnit, exposure = settings.Exposure * edit.Doc.Exposure;
         bool have = _zebraMasks.TryGetValue(monitor, out var cached);
         if (!have || cached.White != white || cached.Exposure != exposure)
         {
@@ -503,7 +503,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         try
         {
             if (o.ReadableHdr is { } f && f.TrySample(lx, ly, out float r, out float g, out float b))
-                nits = Core.Color.Transfer.Luminance709(r, g, b) * 80f;
+                nits = Core.Color.Transfer.Nits(r, g, b);
         }
         catch (HdrFrameLostException) { }   // logged where it was found; the colour alone is still right
         return (argb, nits);
@@ -1152,7 +1152,7 @@ public sealed class OverlaySession(List<CapturedOutput> outputs, FrameGrabber gr
         if (o?.ReadableHdr is not { } f) return null;
         string text;
         if (f.TrySample(Cursor.X - o.Info.Left, Cursor.Y - o.Info.Top, out float r, out float g, out float b))
-            text = _lastNits = $"{Nits(Core.Color.Transfer.Luminance709(r, g, b) * 80f)} nits";
+            text = _lastNits = $"{Nits(Core.Color.Transfer.Nits(r, g, b))} nits";
         else if (_lastNits != null && f.Readable) { text = _lastNits; CatchUpStats(); }
         else return null;
         IntRect sel = Selection.IsEmpty ? Hover : Selection;

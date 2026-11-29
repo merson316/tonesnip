@@ -153,12 +153,12 @@ public sealed class CaptureResult
     /// The crops' colour is already straight (<see cref="ApplyCorners"/>), so only the alpha is set. A freeform lasso is
     /// the caller's to cut again. Each crop is tonemapped straight into its place in the target, with no scratch image.
     /// </summary>
-    public void Retonemap(BgraImage target, float multiplier, FrameGrabber grabber)
+    public void Retonemap(BgraImage target, float multiplier, SnipSettings settings)
     {
         foreach (HalfCrop c in Crops)
         {
             IntRect dst = c.Bounds.Offset(-Region.Left, -Region.Top);
-            grabber.TonemapInto(c.Image, c.Output, c.BaseExposure * multiplier, target, dst.Left, dst.Top);
+            HalfFrame.Tonemap(c.Image, settings.CurveFor(c.Output, c.BaseExposure * multiplier), new IntRect(0, 0, c.Image.Width, c.Image.Height), target, dst.Left, dst.Top);
         }
         if (Corners is { } corners && target.Width == Region.Width && target.Height == Region.Height) corners.Apply(target, straight: true);
     }
@@ -177,7 +177,7 @@ public sealed class CaptureResult
     /// the build), goes in as SDR: its frozen image as the overlay showed it, and no crop, so no nits in the editor and
     /// nothing in the HDR file.</para>
     /// </summary>
-    public static CaptureResult Build(List<CapturedOutput> outputs, IntRect region, IReadOnlyList<(int X, int Y)>? freeform, FrameGrabber grabber, SnipSettings settings, AnnotationDoc? doc = null, float exposure = 1f, bool retonemap = false, bool keepCrops = true)
+    public static CaptureResult Build(List<CapturedOutput> outputs, IntRect region, IReadOnlyList<(int X, int Y)>? freeform, SnipSettings settings, AnnotationDoc? doc = null, float exposure = 1f, bool retonemap = false, bool keepCrops = true)
     {
         var layers = new List<OutputLayer>();
         var crops = new List<HalfCrop>();
@@ -207,7 +207,7 @@ public sealed class CaptureResult
         // and then copy.
         foreach ((CapturedOutput o, IHdrFrame frame, IntRect local, IntRect hit, float e, HalfCrop? crop) in retonemapped)
         {
-            try { frame.Tonemap(grabber.CurveFor(o.Info, e), local, image, hit.Left - region.Left, hit.Top - region.Top); }
+            try { frame.Tonemap(settings.CurveFor(o.Info, e), local, image, hit.Left - region.Left, hit.Top - region.Top); }
             catch (Exception ex)
             {
                 FrameFailed(o, ex);
@@ -243,7 +243,7 @@ public sealed class CaptureResult
     public static float BaseExposure(IHdrFrame frame, IntRect rect, HalfImage? crop, OutputInfo output, SnipSettings settings)
     {
         if (!settings.AutoExposure) return settings.Exposure;
-        float white = settings.SdrWhiteNits ?? output.SdrWhiteNits;
+        float white = settings.SdrWhiteFor(output);
         if (crop != null) return AutoExposure.Compute(crop, white, settings.Exposure);
         return AutoExposure.Compute(frame, rect, white, settings.Exposure);
     }

@@ -121,5 +121,5 @@ public static class AutoExposure
 
     /// <summary>Luminance in nits of one half-float RGB pixel, as every auto exposure sample is measured.</summary>
     public static float Nits(ReadOnlySpan<ushort> rgb)
-        => Transfer.Luminance709(Transfer.HalfToFloat(rgb[0]), Transfer.HalfToFloat(rgb[1]), Transfer.HalfToFloat(rgb[2])) * 80f;
+        => Transfer.Nits(Transfer.HalfToFloat(rgb[0]), Transfer.HalfToFloat(rgb[1]), Transfer.HalfToFloat(rgb[2]));
 }

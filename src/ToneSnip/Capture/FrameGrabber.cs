@@ -489,13 +489,7 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
 
     /// <summary>The configured curve for this monitor; <paramref name="exposureOverride"/> replaces the configured
     /// exposure when positive.</summary>
-    public TonemapCurve CurveFor(OutputInfo o, float exposureOverride = -1f)
-    {
-        SnipSettings s = settings();
-        TonemapParams p = s.ToTonemapParams(o.SdrWhiteNits, o.PeakNits);
-        if (exposureOverride > 0f) p = p with { Exposure = exposureOverride };
-        return new TonemapCurve(s.Tonemap, p);
-    }
+    public TonemapCurve CurveFor(OutputInfo o, float exposureOverride = -1f) => settings().CurveFor(o, exposureOverride);
 
 #if TONESNIP_HARNESS
     /// <summary>The capture itself, for the self-test's GPU parity checks.</summary>

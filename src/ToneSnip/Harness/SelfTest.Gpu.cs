@@ -103,10 +103,10 @@ public static partial class SelfTest
         var local = new IntRect(Math.Min(100, o.Info.Width - 7), 0, 7, o.Info.Height);
         try
         {
-            Capture.CaptureResult thin = Capture.CaptureResult.Build(grabbed, local.Offset(o.Info.Left, o.Info.Top), null, grabber, settings, keepCrops: false);
+            Capture.CaptureResult thin = Capture.CaptureResult.Build(grabbed, local.Offset(o.Info.Left, o.Info.Top), null, settings, keepCrops: false);
             float exposure = Capture.CaptureResult.BaseExposure(new HalfFrame(pixels), local, null, o.Info, settings);
             BgraImage cpu = BgraImage.Blank(local.Width, local.Height);
-            HalfFrame.Tonemap(pixels, grabber.CurveFor(o.Info, exposure), local, cpu, 0, 0);
+            HalfFrame.Tonemap(pixels, settings.CurveFor(o.Info, exposure), local, cpu, 0, 0);
             (int worst, long differ) = Compare(cpu, thin.Image);
             Console.WriteLine($"{o.Info.DeviceName}: thin snip {local.Width}x{local.Height} with auto exposure {exposure:F3}: hdr={thin.AnyHdr}, worst {worst} code values vs the CPU ({differ} pixels differ)");
             return thin.AnyHdr && worst <= TonemapToleranceLsb;

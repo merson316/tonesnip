@@ -16,7 +16,7 @@ namespace ToneSnip.Core.Hdr;
 /// </summary>
 public static class HdrPngWriter
 {
-    public const float NitsPerUnit = 80f;
+    public const float NitsPerUnit = Transfer.NitsPerUnit;
     /// <summary>The compressed bytes held before an IDAT chunk is written out.</summary>
     public const int DefaultIdatChunkBytes = 1 << 20;
     /// <summary>Rows converted together: the unit of the parallel work, and of the memory held for it.</summary>

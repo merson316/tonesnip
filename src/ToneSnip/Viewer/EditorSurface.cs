@@ -116,7 +116,7 @@ public sealed class EditorSurface : UserControl
             IntRect b = c.Bounds.Offset(-_result.Region.Left, -_result.Region.Top);
             if (!b.Contains(x, y)) continue;
             (float r, float g, float bl) = c.Image.Sample(x - b.Left, y - b.Top);
-            return Core.Color.Transfer.Luminance709(r, g, bl) * 80f;
+            return Core.Color.Transfer.Nits(r, g, bl);
         }
         return null;
     }
@@ -384,8 +384,8 @@ public sealed class EditorSurface : UserControl
             // Each crop is kept as the one-element list Zebra takes, so a paint allocates none.
             _zebraCrops ??= _result.Crops.Select(c =>
             {
-                float white = App.Current.Settings.SdrWhiteNits ?? c.Output.SdrWhiteNits;
-                return (new[] { (c.Bounds.Offset(-_result.Region.Left, -_result.Region.Top), c.Image) }, white / 80f, c.BaseExposure);
+                float white = App.Current.Settings.SdrWhiteFor(c.Output) / Core.Color.Transfer.NitsPerUnit;
+                return (new[] { (c.Bounds.Offset(-_result.Region.Left, -_result.Region.Top), c.Image) }, white, c.BaseExposure);
             }).ToArray();
             foreach (((IntRect Bounds, HalfImage Half)[] crop, float white, float baseExposure) in _zebraCrops)
                 ShapeRenderer.Zebra(_target!, View, crop, white, baseExposure * Session.Doc.Exposure, painted);
@@ -656,7 +656,7 @@ public sealed class EditorSurface : UserControl
         if (_result == null || _original == null || _result.Crops.Count == 0) return false;
         // A window snip's transparent corners go back on in there, or the image and the HDR file saved from it (which
         // takes its alpha from the image) would have black corners.
-        _result.Retonemap(_original, multiplier, App.Current.Grabber);
+        _result.Retonemap(_original, multiplier, App.Current.Settings);
         // The copy restores pixels outside the lasso, so cut them again as CaptureResult.Build does (ApplyLasso
         // does not when annotate.clipToLasso is off). The spans are built on the first pass and reused by every later
         // one: rasterising the lasso again on each slider step cost as much as a small crop's tonemap.

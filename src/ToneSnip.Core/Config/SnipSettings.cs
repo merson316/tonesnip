@@ -1,3 +1,5 @@
+using ToneSnip.Core.Capture;
+using ToneSnip.Core.Hdr;
 using ToneSnip.Core.Hotkeys;
 using ToneSnip.Core.Tonemap;
 
@@ -165,6 +167,20 @@ public sealed record SnipSettings
         Exposure = Exposure,
         Knee = Knee,
     };
+
+    /// <summary>The SDR white a snip of <paramref name="o"/> is tonemapped, measured and stored at, in nits: the override
+    /// when one is set, otherwise the monitor's own. The one place that rule lives, so the composite, the zebra, auto
+    /// exposure and the HDR file cannot disagree.</summary>
+    public float SdrWhiteFor(OutputInfo o) => SdrWhiteNits ?? o.SdrWhiteNits;
+
+    /// <summary>The configured curve for <paramref name="o"/>; <paramref name="exposureOverride"/> replaces the configured
+    /// exposure when positive.</summary>
+    public TonemapCurve CurveFor(OutputInfo o, float exposureOverride = -1f)
+    {
+        TonemapParams p = ToTonemapParams(o.SdrWhiteNits, o.PeakNits);
+        if (exposureOverride > 0f) p = p with { Exposure = exposureOverride };
+        return new TonemapCurve(Tonemap, p);
+    }
 
     /// <summary>Hook bindings; empty or unparsable chords are left out.</summary>
     public List<HotkeyBinding> Bindings()

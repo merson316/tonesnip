@@ -44,7 +44,13 @@ public static class Transfer
         return MathF.Pow(num / den, 1f / PqM1) * 10000f;
     }
 
+    /// <summary>The nits of linear scRGB 1.0, the unit every half-float pixel here is in.</summary>
+    public const float NitsPerUnit = 80f;
+
     public static float Luminance709(float r, float g, float b) => 0.2126f * r + 0.7152f * g + 0.0722f * b;
+
+    /// <summary>The luminance of a linear scRGB pixel in nits, as every readout and measurement reads it.</summary>
+    public static float Nits(float r, float g, float b) => Luminance709(r, g, b) * NitsPerUnit;
 
     public static float HalfToFloat(ushort bits) => (float)BitConverter.UInt16BitsToHalf(bits);
 

@@ -66,9 +66,9 @@ public static partial class SelfTest
                         double tAll = sw.Elapsed.TotalMilliseconds;
                         IntRect region = grab.Region;
                         var settings = new Core.Config.SnipSettings();
-                        Capture.CaptureResult own = Capture.CaptureResult.Build(grab.Outputs, region, null, grabber, settings);
+                        Capture.CaptureResult own = Capture.CaptureResult.Build(grab.Outputs, region, null, settings);
                         own.ApplyCorners(grab.Corners);
-                        Capture.CaptureResult screen = Capture.CaptureResult.Build(all, region, null, grabber, new Core.Config.SnipSettings());
+                        Capture.CaptureResult screen = Capture.CaptureResult.Build(all, region, null, new Core.Config.SnipSettings());
                         // The covered middle, in the window's own capture.
                         (int cx, int cy) = (cover.Left + cover.Width / 2 - region.Left, cover.Top + cover.Height / 2 - region.Top);
                         byte[] mid = Pixel(own.Image, cx, cy);
@@ -87,7 +87,7 @@ public static partial class SelfTest
                         bool keptCorners = true;
                         if (own.Crops.Count > 0)
                         {
-                            own.Retonemap(own.Image, 1.5f, grabber);
+                            own.Retonemap(own.Image, 1.5f, settings);
                             byte afterTop = Pixel(own.Image, 0, 0)[3], afterBottom = Pixel(own.Image, 0, region.Height - 1)[3];
                             (HalfImage canvas, _, _) = Output.HdrOutput.BuildCanvas(own, settings, 0xFF0078D4);
                             float hdrAlpha = Core.Color.Transfer.HalfToFloat(canvas.Data[3]);

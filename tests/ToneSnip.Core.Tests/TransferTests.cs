@@ -44,4 +44,12 @@ public class TransferTests
 
     [Fact]
     public void Luminance_of_white_is_one() => Assert.Equal(1.0, Transfer.Luminance709(1f, 1f, 1f), 0.0001);
+
+    [Fact]
+    public void Nits_are_the_luminance_in_80_nit_units()
+    {
+        Assert.Equal(80f, Transfer.Nits(1f, 1f, 1f), 0.001f);
+        foreach ((float r, float g, float b) in new[] { (0.3f, 2.5f, 12f), (0f, 0f, 0f), (-0.1f, 0.4f, 125f) })
+            Assert.Equal(Transfer.Luminance709(r, g, b) * 80f, Transfer.Nits(r, g, b));
+    }
 }

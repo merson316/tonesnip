@@ -87,7 +87,7 @@ public static partial class SelfTest
                 long tGrabAll = sw.ElapsedMilliseconds;
                 desktop = grabbed.Aggregate(IntRect.Empty, (r, o) => r.Union(o.Info.Bounds));
                 sw.Restart();
-                result = Capture.CaptureResult.Build(grabbed, desktop, null, grabber, new Core.Config.SnipSettings());
+                result = Capture.CaptureResult.Build(grabbed, desktop, null, new Core.Config.SnipSettings());
                 long tBuild = sw.ElapsedMilliseconds;
                 sw.Restart();
                 byte[] png = Bitmaps.EncodePng(result.Image);
@@ -236,7 +236,7 @@ public static partial class SelfTest
                     markDoc.Add(box);
                     Capture.CaptureResult.Encode = Bitmaps.EncodePng;
                     Capture.CaptureResult.Decode = Bitmaps.Decode;
-                    Capture.CaptureResult markedResult = Capture.CaptureResult.Build(grabbed, desktop, null, grabber, new Core.Config.SnipSettings(), markDoc);
+                    Capture.CaptureResult markedResult = Capture.CaptureResult.Build(grabbed, desktop, null, new Core.Config.SnipSettings(), markDoc);
                     byte[] cleanBytes = (byte[])markedResult.Image.Data.Clone();
                     markedResult.Output = markedResult.Rendered();   // mirrors OutputPipeline.Run before Compact
                     markedResult.Compact();

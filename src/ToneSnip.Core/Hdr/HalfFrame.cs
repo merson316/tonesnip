@@ -43,7 +43,7 @@ public sealed class HalfFrame(HalfImage image) : IHdrFrame
             for (int x = rect.Left; x < rect.Right; x += step)
             {
                 (float r, float g, float b) = Image.Sample(x, y);
-                float v = Transfer.Luminance709(r, g, b) * 80f;
+                float v = Transfer.Nits(r, g, b);
                 peak = Math.Max(peak, v); sum += v; n++;
             }
         mean = n > 0 ? sum / n : 0;

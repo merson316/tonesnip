@@ -180,7 +180,7 @@ internal static class MemTest
 
         // The rest of a real snip (crop and composite), on a worker thread as SnipSession does it, and the release of
         // the HDR frames that follows it.
-        CaptureResult result = await Task.Run(() => CaptureResult.Build(outputs, _region, null, app.Grabber, app.Settings));
+        CaptureResult result = await Task.Run(() => CaptureResult.Build(outputs, _region, null, app.Settings));
         FrameGrabber.Release(outputs);
         ulong hash = Fingerprint(result);
         if (_previous != null && hash == _previousHash && !RealCapture)
@@ -206,7 +206,7 @@ internal static class MemTest
         SnipSettings settings = app.Settings with { AutoExposure = false, Exposure = 1f };
 
         List<CapturedOutput> frames = app.Grabber.GrabSynthetic(_outputs, 101);
-        CaptureResult result = CaptureResult.Build(frames, anchor.Bounds, null, app.Grabber, settings);
+        CaptureResult result = CaptureResult.Build(frames, anchor.Bounds, null, settings);
         FrameGrabber.Release(frames);
         ulong image = Hash(result.Image.Data);
         List<ulong> crops = result.Crops.Select(c => Hash(c.Image.Data)).ToList();

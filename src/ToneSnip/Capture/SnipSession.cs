@@ -135,7 +135,7 @@ public sealed class SnipSession(FrameGrabber grabber, OutputPipeline output, Fun
             bool diverted = action != SnipAction.Snip && Divert != null;
             CaptureResult result = await Task.Run(() =>
             {
-                CaptureResult built = CaptureResult.Build(frames, region, freeform, grabber, s, doc, exposure, retonemap, keepCrops: !diverted && output.UsesCrops(s));
+                CaptureResult built = CaptureResult.Build(frames, region, freeform, s, doc, exposure, retonemap, keepCrops: !diverted && output.UsesCrops(s));
                 // After the build, whose tonemap writes opaque pixels; the HDR file takes its alpha from this image. The
                 // result keeps them for the editor, whose exposure pass writes opaque pixels again.
                 built.ApplyCorners(window?.Corners);

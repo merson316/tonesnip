@@ -39,9 +39,10 @@ public static class HdrOutput
         return Path.Combine(dir, stem + "." + Extension(file));
     }
 
-    // The SDR white override wins, matching SnipSettings.ToTonemapParams, so the sidecar and the SDR composite agree.
+    /// <summary>The brightest SDR white of the snip's HDR crops (<see cref="SnipSettings.SdrWhiteFor"/>, so the override
+    /// wins as it does in the SDR composite); the override, or scRGB's own white, when there is no crop.</summary>
     public static float ReferenceWhite(CaptureResult r, SnipSettings s)
-        => s.SdrWhiteNits ?? (r.Crops.Count > 0 ? r.Crops.Max(c => c.Output.SdrWhiteNits) : 80f);
+        => r.Crops.Count > 0 ? r.Crops.Max(c => s.SdrWhiteFor(c.Output)) : s.SdrWhiteNits ?? Core.Color.Transfer.NitsPerUnit;
 
     public static (HalfImage Canvas, IntRect Viewport, float ReferenceWhiteNits) BuildCanvas(CaptureResult r, SnipSettings s, uint accent)
     {
