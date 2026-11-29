@@ -56,6 +56,44 @@ public class HardeningTests
     }
 
     [Fact]
+    public void A_debug_line_is_not_formatted_when_debug_lines_are_not_written()
+    {
+        using var dir = new TempDir();
+        ILog log = new FileLog(dir.Child("tonesnip.log"));
+        Assert.False(log.IsEnabled(LogLevel.Debug));   // the production level
+        var counted = new Counted();
+        log.Debug($"value {counted}");
+        Assert.Equal(0, counted.Formatted);
+        Assert.False(File.Exists(dir.Child("tonesnip.log")));
+    }
+
+    [Fact]
+    public void A_debug_line_is_formatted_as_a_plain_interpolated_string_when_written()
+    {
+        var log = new ListLog();
+        var counted = new Counted();
+        ((ILog)log).Debug($"value {counted} {1.5:F2} {"x",3}|");
+        Assert.Equal(1, counted.Formatted);
+        Assert.Equal($"value counted {1.5:F2}   x|", Assert.Single(log.Lines));
+    }
+
+    private sealed class Counted
+    {
+        public int Formatted;
+        public override string ToString() { Formatted++; return "counted"; }
+    }
+
+    /// <summary>A log that writes every level, with only the default IsEnabled.</summary>
+    private sealed class ListLog : ILog
+    {
+        public List<string> Lines { get; } = new();
+        public void Debug(string message) => Lines.Add(message);
+        public void Info(string message) => Lines.Add(message);
+        public void Warn(string message) => Lines.Add(message);
+        public void Error(string message) => Lines.Add(message);
+    }
+
+    [Fact]
     public void Concurrent_saves_of_one_settings_file_both_succeed_and_leave_valid_json()
     {
         // Each save needs its own temp file name, or concurrent saves collide.

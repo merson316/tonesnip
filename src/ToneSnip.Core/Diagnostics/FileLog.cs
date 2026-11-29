@@ -42,6 +42,8 @@ public sealed class FileLog : ILog
         try { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!); } catch { }
     }
 
+    public bool IsEnabled(LogLevel level) => level >= Minimum;
+
     public void Debug(string message) => Write(LogLevel.Debug, "debug", message);
     public void Info(string message) => Write(LogLevel.Info, "info", message);
     public void Warn(string message) => Write(LogLevel.Warn, "warn", message);
