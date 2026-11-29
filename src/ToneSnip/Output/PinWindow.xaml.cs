@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 
 namespace ToneSnip.App.Output;
@@ -292,7 +291,7 @@ public sealed partial class PinWindow : PopupWindow
         try
         {
             BgraImage img = await Task.Run(Decode);
-            var result = new CaptureResult { Image = img, Region = new IntRect(0, 0, img.Width, img.Height), AnyHdr = false, Crops = new(), TakenLocal = _taken };
+            CaptureResult result = CaptureResult.FromImage(img, _taken);
             result.CachePng(img, _png);
             App.Current.OpenViewer(result);
         }
@@ -302,25 +301,17 @@ public sealed partial class PinWindow : PopupWindow
     private void OnSaveAs(object sender, RoutedEventArgs e) => _ = SaveAsAsync();
     private void OnSaveAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = SaveAsAsync(); }
 
-    /// <summary>PNG or JPEG through the file picker; a PNG is the held bytes as they are.</summary>
+    /// <summary>PNG or JPEG through the editor's file picker, opening on the save folder; a PNG is the held bytes as
+    /// they are.</summary>
     private async Task SaveAsAsync()
     {
         try
         {
-            var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary, SuggestedFileName = Core.Output.FileNaming.Build(_taken, "png") };
-            picker.FileTypeChoices.Add("PNG image", new List<string> { ".png" });
-            picker.FileTypeChoices.Add("JPEG image", new List<string> { ".jpg" });
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd);
-            if (await picker.PickSaveFileAsync() is not { } file) return;
+            if (await SavePicker.PickAsync(Hwnd, Core.Output.FileNaming.Build(_taken, "png"), hdr: false, "pin save as") is not { } file) return;
             string path = file.Path;
             int quality = App.Current.Settings.JpegQuality;
-            bool jpeg = path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
-            await Task.Run(() =>
-            {
-                // A JPEG is encoded straight into the file, as the editor's Save as does; a PNG is the held bytes.
-                if (jpeg) Bitmaps.ReplaceJpeg(Decode(), quality, path);
-                else File.WriteAllBytes(path, _png);
-            });
+            // A JPEG is encoded straight into the file, as the editor's Save as does, decoding the image only for it.
+            await Task.Run(() => ImageSaver.WriteByExtension(path, Decode, _png, quality));
             App.Current.Log.Info("pin saved " + path);
         }
         catch (Exception ex) { App.Current.Log.Warn("pin save as: " + ex.Message); }

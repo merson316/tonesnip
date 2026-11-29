@@ -90,6 +90,11 @@ public sealed class CaptureResult
         else Compact();
     }
 
+    /// <summary>A result around a finished image with no HDR data, in its own frame: a pin, or a snip read back from
+    /// its file.</summary>
+    public static CaptureResult FromImage(BgraImage image, DateTime takenLocal, bool anyHdr = false)
+        => new() { Image = image, Region = new IntRect(0, 0, image.Width, image.Height), AnyHdr = anyHdr, Crops = new(), TakenLocal = takenLocal };
+
     public required IntRect Region { get; init; }
     public required bool AnyHdr { get; init; }
     public required List<HalfCrop> Crops { get; init; }

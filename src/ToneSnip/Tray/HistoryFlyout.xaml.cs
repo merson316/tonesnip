@@ -294,9 +294,6 @@ public sealed partial class HistoryFlyout : PopupWindow
         for (int i = 0; i < _rows.Count; i++) if (_items.ContainerFromIndex(i) != null) _rows[i].LoadThumb();
     }
 
-    /// <summary>The extensions the footer counts.</summary>
-    private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".jxr" };
-
     /// <summary>
     /// Updates the footer's image count and size for the top level of the save folder. Shows the cached figure at once
     /// and replaces it when the background scan finishes.
@@ -344,7 +341,7 @@ public sealed partial class HistoryFlyout : PopupWindow
             if (!dir.Exists) return (0, 0);
             foreach (FileInfo f in dir.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
             {
-                if (!ImageExtensions.Contains(f.Extension.ToLowerInvariant())) continue;
+                if (!SnipFileFormat.All.Contains(f.Extension.ToLowerInvariant())) continue;   // the footer counts snips and their HDR copies
                 count++;
                 bytes += f.Length;
             }

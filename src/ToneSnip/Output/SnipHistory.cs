@@ -376,7 +376,10 @@ public sealed class SnipHistory
         // history.json is untrusted and the editor saves over these paths: Load has checked the snip path, and the
         // sidecar is kept only if it is the one HdrOutput derives for it.
         string? hdr = OwnsSidecar(item.Entry.Path, item.Entry.HdrPath) && PathGuard.IsSafeAbsolute(item.Entry.HdrPath) ? item.Entry.HdrPath : null;
-        return new CaptureResult { Image = img, Region = new Core.Geometry.IntRect(0, 0, img.Width, img.Height), AnyHdr = item.Entry.Hdr, Crops = new(), SavedPath = item.Entry.Path, TakenLocal = item.Entry.TakenUtc.ToLocalTime(), HdrPath = hdr };
+        CaptureResult r = CaptureResult.FromImage(img, item.Entry.TakenUtc.ToLocalTime(), item.Entry.Hdr);
+        r.SavedPath = item.Entry.Path;
+        r.HdrPath = hdr;
+        return r;
     }
 
     /// <summary>The snip as an image: from memory when recent, otherwise decoded from its file. Null when neither exists.</summary>
@@ -465,7 +468,7 @@ public sealed class SnipHistory
     }
 
     /// <summary>The extensions a snip's own files carry. Nothing else is ever deleted, whatever history.json says.</summary>
-    private static readonly string[] SnipFiles = { ".png", ".jpg", ".jpeg", ".jxr" };
+    private static readonly string[] SnipFiles = SnipFileFormat.All;
     private static readonly string[] Png = { ".png" };
 
     /// <summary>Notes a folder the app itself has just written a snip into (see <see cref="_written"/>).</summary>

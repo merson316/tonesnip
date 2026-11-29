@@ -14,7 +14,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Storage;
-using Windows.Storage.Pickers;
 
 namespace ToneSnip.App.Viewer;
 
@@ -215,7 +214,7 @@ public sealed partial class ViewerWindow
     {
         if (!await ExposureIdle() || _closed) return false;
         BgraImage img = Output();
-        var pinned = new CaptureResult { Image = img, Region = new Core.Geometry.IntRect(0, 0, img.Width, img.Height), AnyHdr = false, Crops = new(), TakenLocal = _result.TakenLocal };
+        CaptureResult pinned = CaptureResult.FromImage(img, _result.TakenLocal);
         await App.Current.PinAsync(pinned);
         return true;
     });
@@ -360,7 +359,7 @@ public sealed partial class ViewerWindow
             BgraImage img = Output();
             Rendered rendered = Snapshot();
             string path = _result.SavedPath;
-            bool jpeg = path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
+            bool jpeg = Core.Output.SnipFileFormat.IsJpeg(path);
             bool clip = App.Current.Settings.CopyToClipboard;
             int quality = App.Current.Settings.JpegQuality;
             // The encode runs off the UI thread; everything after this await is the UI-thread tail.
@@ -368,9 +367,8 @@ public sealed partial class ViewerWindow
             await RunEncode(async () =>
             {
                 png = !jpeg || clip ? Bitmaps.EncodePng(img) : null;   // a JPEG save with no clipboard needs no PNG at all
-                // A JPEG goes straight into the file, as ImageSaver writes a snip's: nothing else reads its bytes.
-                if (jpeg) Bitmaps.ReplaceJpeg(img, quality, path);
-                else File.WriteAllBytes(path, png!);
+                // Through a temporary file, so a failed write leaves the snip's file as it was.
+                ImageSaver.WriteByExtension(path, img, png, quality);
                 if (clip) await ClipboardWriter.SetQueued(img, png!, App.Current.Log);
             });
             // The file is written, so the Save has succeeded even if the window has since closed; only the lines that
@@ -449,75 +447,13 @@ public sealed partial class ViewerWindow
     }
 #endif
 
-    /// <summary>
-    /// The folder and name the dialog opens on. The picker has no arbitrary start folder, only
-    /// <see cref="PickerLocationId"/> and <c>SuggestedSaveFile</c>, so the settings' save folder is reached through a
-    /// placeholder file, removed by <see cref="DropPlaceholder"/> if still empty. Null falls back to Pictures.
-    /// </summary>
-    private static async Task<StorageFile?> SuggestedFile(string name)
-    {
-        try
-        {
-            string folder = App.Current.Settings.ResolvedSaveFolder(AppPaths.Pictures);
-            Directory.CreateDirectory(folder);
-            StorageFolder dir = await StorageFolder.GetFolderFromPathAsync(folder);
-            return await dir.CreateFileAsync(name, CreationCollisionOption.OpenIfExists);   // never truncates an existing file
-        }
-        catch (Exception ex) { App.Current.Log.Warn("viewer save as folder: " + ex.Message); return null; }
-    }
-
-    /// <summary>Deletes the placeholder when nothing was written to it — the user cancelled, or saved under another
-    /// name. A placeholder that opened an existing file is not empty and is left alone.</summary>
-    private static async Task DropPlaceholder(StorageFile? placeholder, string? chosenPath)
-    {
-        if (placeholder == null) return;
-        if (chosenPath != null && string.Equals(chosenPath, placeholder.Path, StringComparison.OrdinalIgnoreCase)) return;
-        try
-        {
-            if ((await placeholder.GetBasicPropertiesAsync()).Size == 0) await placeholder.DeleteAsync(StorageDeleteOption.PermanentDelete);
-        }
-        catch (Exception ex) { App.Current.Log.Warn("viewer save as placeholder: " + ex.Message); }
-    }
-
-    private FileSavePicker BuildPicker(bool hdr, string name, StorageFile? suggested)
-    {
-        var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary, SuggestedFileName = name };
-        picker.FileTypeChoices.Add("PNG image", new List<string> { ".png" });
-        picker.FileTypeChoices.Add("JPEG image", new List<string> { ".jpg" });
-        if (hdr)
-        {
-            picker.FileTypeChoices.Add("JPEG XR (HDR)", new List<string> { ".jxr" });
-            picker.FileTypeChoices.Add("PNG (HDR, 16-bit)", new List<string> { ".hdr.png" });
-            picker.FileTypeChoices.Add("JPEG with gain map (HDR)", new List<string> { ".hdr.jpg" });
-        }
-        if (suggested != null) picker.SuggestedSaveFile = suggested;
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
-        return picker;
-    }
-
-    /// <summary>Shows the picker. <c>FileTypeChoices.Add</c> validates nothing, so if <c>PickSaveFileAsync</c> rejects
-    /// the two-part HDR extensions, retry once with the SDR types only.</summary>
-    private async Task<StorageFile?> Pick(bool hdr, string name, StorageFile? suggested)
-    {
-        try { return await BuildPicker(hdr, name, suggested).PickSaveFileAsync(); }
-        catch (Exception ex)
-        {
-            if (!hdr) { App.Current.Log.Warn("viewer save as: " + ex.Message); return null; }
-            App.Current.Log.Warn($"viewer save as: the HDR file types were rejected ({ex.Message}); retrying with PNG and JPEG only");
-            try { return await BuildPicker(hdr: false, name, suggested).PickSaveFileAsync(); }
-            catch (Exception retry) { App.Current.Log.Warn("viewer save as: " + retry.Message); return null; }
-        }
-    }
-
     private async Task<bool> SaveAs()
     {
         await WritesPending();
         bool hdrData = _result.Crops.Count > 0;
         string name = Path.GetFileName(_result.SavedPath ?? Core.Output.FileNaming.Build(_result.TakenLocal, "png"));
-        StorageFile? placeholder = await SuggestedFile(name);
         SetHdrNote(false);   // clear any stale note from before this call; the SDR branch below restores it if it still applies
-        StorageFile? file = await Pick(hdrData, name, placeholder);
-        await DropPlaceholder(placeholder, file?.Path);
+        StorageFile? file = await SavePicker.PickAsync(_hwnd, name, hdrData, "viewer save as");
         if (file == null || _closed) return false;
         if (!await ExposureIdle()) return false;
         string path = file.Path;
@@ -538,16 +474,14 @@ public sealed partial class ViewerWindow
                 return true;
             }
             // The picker only returns one of the offered extensions, so the name decides the format.
-            string ext = Path.GetExtension(path);
-            bool jpeg = ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
+            bool jpeg = Core.Output.SnipFileFormat.IsJpeg(path);
             int quality = App.Current.Settings.JpegQuality;
             // Off the UI thread, as in Save; the tail below runs on the UI thread.
             byte[]? png = null;
             await RunEncode(() =>
             {
                 png = jpeg ? null : Bitmaps.EncodePng(img);
-                if (jpeg) Bitmaps.ReplaceJpeg(img, quality, path);   // the picker may have chosen a file to replace
-                else File.WriteAllBytes(path, png!);
+                ImageSaver.WriteByExtension(path, img, png, quality);   // the picker may have chosen a file to replace
                 return Task.CompletedTask;
             });
             // The file is written, so the Save as has succeeded and its history row must be recorded even if the window

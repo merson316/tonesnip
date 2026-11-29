@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using ToneSnip.Core.Config;
 using ToneSnip.Core.Imaging;
 
 namespace ToneSnip.Windows.Imaging;
@@ -23,16 +24,7 @@ public static class Bitmaps
     /// <summary><see cref="SaveJpeg"/> for a path that may already hold a file the user wants kept if this fails, as when
     /// the editor saves over its snip: the JPEG is encoded next to it and moved into place, so a failed encode leaves the
     /// old file as it was rather than deleted or truncated.</summary>
-    public static void ReplaceJpeg(BgraImage img, int quality, string path)
-    {
-        string tmp = path + ".tmp";
-        try
-        {
-            SaveJpeg(img, quality, tmp);
-            File.Move(tmp, path, overwrite: true);   // atomic on one volume
-        }
-        catch { try { File.Delete(tmp); } catch { } throw; }
-    }
+    public static void ReplaceJpeg(BgraImage img, int quality, string path) => AtomicFile.Replace(path, tmp => SaveJpeg(img, quality, tmp));
 
     private static RowsFill BgrOnWhite(BgraImage img) => (top, count, rows) => Flatten.ToBgrOnWhite(img, top, count, rows);
 

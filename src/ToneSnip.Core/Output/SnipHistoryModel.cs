@@ -118,9 +118,6 @@ public sealed class HistoryList
         return folderExists(RootOf(path)) ? HistoryProbe.Remove : HistoryProbe.Hide;
     }
 
-    /// <summary>The kinds of file a snip is saved as. Its HDR copy may be a PNG or JPEG too, so the extension alone does
-    /// not tell the two apart.</summary>
-    private static readonly string[] SavedFiles = { ".png", ".jpg", ".jpeg" };
 
     /// <summary>
     /// The file a row drags out of Recent, or null when it drags nothing: the saved PNG or JPEG itself, never the HDR copy
@@ -131,7 +128,7 @@ public sealed class HistoryList
     public static string? DragFile(HistoryEntry entry)
     {
         string? path = entry.Path;
-        if (!PathGuard.HasExtension(path, SavedFiles)) return null;
+        if (!PathGuard.HasExtension(path, SnipFileFormat.Saved)) return null;
         return string.Equals(path, entry.HdrPath, StringComparison.OrdinalIgnoreCase) ? null : path;
     }
 
