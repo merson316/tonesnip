@@ -78,7 +78,7 @@ public sealed partial class ViewerWindow : Window
         Surface.TextAreaSelected += OnTextAreaSelected;
         Surface.PickerPointer += ShowLoupe;
         // Exposure and zebra are in this window's command bar, so the slider talks to the surface directly.
-        Bar.Attach(Surface.Session, hdr: result.Crops.Count > 0, showCrop: true, showDone: false, _accent, showHdrControls: false);
+        Bar.Attach(Surface.Session, hdr: result.Crops.Count > 0, showCrop: true, _accent, hdrOffTooltip: null);
         Bar.Interacted += OnBarInteracted;          // keep the keyboard on the picture after a tool-row click
         Bar.StyleChanged += OnStyleChanged;         // written once, when the window closes
         // The HDR crops are fixed for the life of the window, so the group is shown for the whole edit or not at all.

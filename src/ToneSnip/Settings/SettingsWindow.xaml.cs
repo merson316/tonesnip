@@ -37,7 +37,6 @@ public partial class SettingsWindow : Window
     /// <summary>True while Format sits in the format expander rather than the plain card (<see cref="PlaceFormat"/>).</summary>
     private bool _formatNested;
     private bool _closed;
-    private int _previewVersion;
     /// <summary>A preview render is running, and another was requested meanwhile. One render at a time, with a final
     /// one on the latest values, so a slider drag does not queue a render per tick.</summary>
     private bool _previewRunning, _previewAgain;
@@ -557,19 +556,17 @@ public partial class SettingsWindow : Window
         PreviewHint.Text = "Live preview of the last frozen HDR frame. Take a snip on an HDR monitor to update it.";
         if (_previewRunning) { _previewAgain = true; return; }
         _previewRunning = true;
-        int version = ++_previewVersion;
-        DispatcherQueue ui = _ui;
         _ = Task.Run(() =>
         {
             BgraImage? rgba = null;
             // Image() decodes the packed frame on the first render after Settings opens, here off the UI thread.
             try { rgba = App.Current.Grabber.Tonemap(preview.Image(), preview.Output); }
             catch (Exception ex) { App.Current.Log.Warn("settings preview: " + ex.Message); }
-            ui.TryEnqueue(() =>
+            _ui.TryEnqueue(() =>
             {
                 _previewRunning = false;
                 if (_closed) return;
-                if (rgba != null && version == _previewVersion)
+                if (rgba != null)
                 {
                     if (_previewBitmap == null || _previewBitmap.PixelWidth != rgba.Width || _previewBitmap.PixelHeight != rgba.Height)
                         _previewBitmap = new WriteableBitmap(rgba.Width, rgba.Height);

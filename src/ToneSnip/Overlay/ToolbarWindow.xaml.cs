@@ -82,7 +82,7 @@ public sealed partial class ToolbarWindow : PopupWindow
         BtnPickColour.IsChecked = _session.Picking;
         if (_session.Annotating && _session.Edit != null && !_attached)
         {
-            Bar.Attach(_session.Edit, _session.AnyHdr, showCrop: false, showDone: false, _session.Accent, "No HDR monitor in this snip");
+            Bar.Attach(_session.Edit, _session.AnyHdr, showCrop: false, _session.Accent, hdrOffTooltip: "No HDR monitor in this snip");
             Bar.Interacted += () => { _session.UseDrawTool(); _session.RefocusOverlay(); };
             Bar.StyleChanged += _session.PersistStyle;
             Bar.ExposureChanged += _session.SetExposure;

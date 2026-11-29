@@ -101,11 +101,11 @@ public sealed partial class AnnotateBar : UserControl
     /// <summary>A picker is about to expand under the row; a host with pickers of its own closes those.</summary>
     public event Action? PanelOpened;
 
-    /// <param name="hdrTooltip">Why exposure and zebra are off when <paramref name="hdr"/> is false; the reason differs
-    /// per host (no HDR monitor in the snip, versus a flow that did not keep the float data).</param>
-    /// <param name="showHdrControls">False drops exposure and zebra from the row: the editor carries them in its own
-    /// command bar, while the overlay, whose window never activates, keeps them here.</param>
-    public void Attach(EditSession session, bool hdr, bool showCrop, bool showDone, uint accentArgb, string? hdrTooltip = null, bool showHdrControls = true)
+    /// <summary>The Done button starts hidden; <see cref="SetDone"/> shows it.</summary>
+    /// <param name="hdrOffTooltip">Null drops exposure and zebra from the row: the editor carries them in its own
+    /// command bar, while the overlay, whose window never activates, keeps them here. Otherwise why they are off when
+    /// <paramref name="hdr"/> is false.</param>
+    public void Attach(EditSession session, bool hdr, bool showCrop, uint accentArgb, string? hdrOffTooltip)
     {
         if (_session != null) { _session.ToolChanged -= _onToolChanged; _session.Changed -= _onChanged; }
         _session = session; _accent = accentArgb;
@@ -113,15 +113,13 @@ public sealed partial class AnnotateBar : UserControl
         session.Changed += _onChanged;
         TCrop.Visibility = showCrop ? Visibility.Visible : Visibility.Collapsed;
         ExposureBtn.IsEnabled = ZebraBtn.IsEnabled = hdr;
-        if (!hdr)
+        if (!hdr && hdrOffTooltip != null)
         {
-            string why = hdrTooltip ?? "HDR data is kept only in the save-then-edit flow";
-            ToolTipService.SetToolTip(ExposureHost, why);
-            ToolTipService.SetToolTip(ZebraHost, why);
+            ToolTipService.SetToolTip(ExposureHost, hdrOffTooltip);
+            ToolTipService.SetToolTip(ZebraHost, hdrOffTooltip);
         }
-        Visibility hdrControls = showHdrControls ? Visibility.Visible : Visibility.Collapsed;
+        Visibility hdrControls = hdrOffTooltip != null ? Visibility.Visible : Visibility.Collapsed;
         HdrDivider.Visibility = ExposureHost.Visibility = ZebraHost.Visibility = hdrControls;
-        DoneDivider.Visibility = DoneBtn.Visibility = showDone ? Visibility.Visible : Visibility.Collapsed;
 
         _swatchCells.Clear();
         PaletteRow.Children.Clear();
