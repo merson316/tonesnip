@@ -100,13 +100,10 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
     /// its own lock, so a stuck grab costs at most a list from before a refresh the grab was making.</summary>
     public List<OutputInfo> Outputs()
     {
-        if (!Monitor.TryEnter(_grabGate, OutputsWaitMs))
-        {
-            log.Debug($"capture: a grab held the monitor list for over {OutputsWaitMs} ms; reading it without waiting");
-            return Describe(_capture.Outputs);
-        }
+        bool entered = Monitor.TryEnter(_grabGate, OutputsWaitMs);
+        if (!entered) log.Debug($"capture: a grab held the monitor list for over {OutputsWaitMs} ms; reading it without waiting");
         try { return Describe(_capture.Outputs); }
-        finally { Monitor.Exit(_grabGate); }
+        finally { if (entered) Monitor.Exit(_grabGate); }
     }
 
     /// <summary>Enumerates the monitors again, after a display change. A grab that holds the capture past
@@ -130,6 +127,14 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
     /// <summary>The displays changed: the next grab enumerates them again before it captures.</summary>
     public void DisplaysChanged() => _displaysChanged = true;
 
+    /// <summary>A grab's first step, under <see cref="_grabGate"/>: the monitors enumerated again after a display
+    /// change, otherwise only their SDR white levels re-read.</summary>
+    private void RefreshForGrab()
+    {
+        if (_displaysChanged) { _displaysChanged = false; _capture.Refresh(); }
+        else _capture.RefreshWhiteLevels();
+    }
+
     private static List<OutputInfo> Describe(IReadOnlyList<OutputHandle> handles)
     {
         return handles.Select((h, i) => new OutputInfo(i, h.DeviceName, h.Left, h.Top, h.Width, h.Height, h.Hdr, h.SdrWhiteNits, h.MaxLuminance, h.FriendlyName)).ToList();
@@ -141,8 +146,7 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
     {
         lock (_grabGate)
         {
-            if (_displaysChanged) { _displaysChanged = false; _capture.Refresh(); }
-            else _capture.RefreshWhiteLevels();
+            RefreshForGrab();
             IReadOnlyList<OutputHandle> handles = _capture.Outputs;
             List<OutputInfo> outputs = Describe(handles);
             if (outputs.Count == 0) throw new InvalidOperationException("no monitors found");
@@ -215,8 +219,7 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
     {
         lock (_grabGate)
         {
-            if (_displaysChanged) { _displaysChanged = false; _capture.Refresh(); }
-            else _capture.RefreshWhiteLevels();
+            RefreshForGrab();
             // A kill switch, as TONESNIP_GPU_TONEMAP is for the GPU path: every active-window snip is cropped as before.
             if (Environment.GetEnvironmentVariable("TONESNIP_WINDOW_CAPTURE") == "0") { log.Info("window capture: off (TONESNIP_WINDOW_CAPTURE=0); cropping the screen instead"); return null; }
             if (WindowFinder.CaptureRefusal(window) is { } refusal) { log.Info($"window capture: {refusal}; cropping the screen instead"); return null; }

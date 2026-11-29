@@ -196,22 +196,19 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         bool lost = false;
         for (int i = 0; i < count; i++)
         {
-            lock (states[i])
+            OutputState state = states[i];
+            lock (state)
             {
-                if (states[i].Done) { reasons[i] = states[i].Reason; lost |= states[i].DeviceLost; continue; }
-                if (states[i].Converting)
+                if (!state.Done && state.Converting)
                 {
                     // The copy had already begun: wait for it (bounded) rather than let the caller's fallback race it on
                     // the same buffer.
                     long deadline = Environment.TickCount64 + GateBudgetMs;
-                    while (!states[i].Done && Environment.TickCount64 < deadline) Monitor.Wait(states[i], (int)Math.Max(1, deadline - Environment.TickCount64));
-                    if (states[i].Done) { reasons[i] = states[i].Reason; lost |= states[i].DeviceLost; continue; }
-                    states[i].Abandoned = true;
-                    reasons[i] = StillCopyingReason;
-                    continue;
+                    while (!state.Done && Environment.TickCount64 < deadline) Monitor.Wait(state, (int)Math.Max(1, deadline - Environment.TickCount64));
                 }
-                states[i].Abandoned = true;
-                reasons[i] = $"no frame in {timeoutMs} ms";
+                if (state.Done) { reasons[i] = state.Reason; lost |= state.DeviceLost; continue; }
+                state.Abandoned = true;
+                reasons[i] = state.Converting ? StillCopyingReason : $"no frame in {timeoutMs} ms";
             }
         }
         if (Monitor.TryEnter(_gate, GateBudgetMs))
@@ -576,6 +573,10 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         /// the item does not keep this capture object alive.</summary>
         public global::Windows.Foundation.TypedEventHandler<GraphicsCaptureItem, object>? OnClosed;
 
+        /// <summary>A new stream for <paramref name="item"/>, holding its own reference to the item's native object.</summary>
+        public static Stream For(GraphicsCaptureItem item, DirectXPixelFormat format)
+            => new() { Format = format, Size = item.Size, Item = item, ItemReference = ((IWinRTObject)item).NativeObject };
+
         public void Dispose()
         {
             if (OnClosed != null) { try { Item.Closed -= OnClosed; } catch { } OnClosed = null; }
@@ -599,14 +600,7 @@ public sealed class ScreenCapture(ILog log) : IDisposable
             }
         }
         // Created outside the lock: a capture-system call that never returns must not block other monitors' lookups.
-        GraphicsCaptureItem item = CreateItem(o.Monitor);
-        var stream = new Stream
-        {
-            Format = format,
-            Size = item.Size,
-            Item = item,
-            ItemReference = ((IWinRTObject)item).NativeObject,
-        };
+        Stream stream = Stream.For(CreateItem(o.Monitor), format);
         lock (_streamGate)
         {
             if (_streams.TryGetValue(o.Monitor, out Stream? raced)) { stream.Dispose(); return raced; }
@@ -638,12 +632,11 @@ public sealed class ScreenCapture(ILog log) : IDisposable
                 return reformatted;
             }
         }
-        GraphicsCaptureItem item = CreateItem(window, forWindow: true);
-        var stream = new Stream { Format = format, Size = item.Size, Item = item, ItemReference = ((IWinRTObject)item).NativeObject };
+        Stream stream = Stream.For(CreateItem(window, forWindow: true), format);
         // The window closing ends the item for good, and its handle may soon name another window: the kept item is let
         // go then, rather than at the next active-window snip's failed capture.
         stream.OnClosed = (closed, _) => ForgetWindowItem(closed);
-        item.Closed += stream.OnClosed;
+        stream.Item.Closed += stream.OnClosed;
         lock (_streamGate)
         {
             _windowStream?.Stream.Dispose();
@@ -654,26 +647,25 @@ public sealed class ScreenCapture(ILog log) : IDisposable
 
     /// <summary>Forgets the kept window item, after a capture of it failed: the window may have closed, and a new
     /// window can reuse its handle.</summary>
-    public void ForgetWindow(IntPtr window)
-    {
-        lock (_streamGate)
-        {
-            if (_windowStream is not { } kept || kept.Window != window) return;
-            try { kept.Stream.Dispose(); } catch { }
-            _windowStream = null;
-        }
-    }
+    public void ForgetWindow(IntPtr window) => ForgetWindowWhere(kept => kept.Window == window);
 
     /// <summary>The kept window item's window closed (GraphicsCaptureItem.Closed, on a capture-system thread).</summary>
     private void ForgetWindowItem(GraphicsCaptureItem closed)
     {
+        if (ForgetWindowWhere(kept => ReferenceEquals(kept.Stream.Item, closed)))
+            log.Debug("window capture: the kept window's item was released, the window closed");
+    }
+
+    /// <summary>Lets the kept window item go when <paramref name="match"/> says it is the one; returns whether it was.</summary>
+    private bool ForgetWindowWhere(Func<(IntPtr Window, uint Process, Stream Stream), bool> match)
+    {
         lock (_streamGate)
         {
-            if (_windowStream is not { } kept || !ReferenceEquals(kept.Stream.Item, closed)) return;
+            if (_windowStream is not { } kept || !match(kept)) return false;
             try { kept.Stream.Dispose(); } catch { }
             _windowStream = null;
+            return true;
         }
-        log.Debug("window capture: the kept window's item was released, the window closed");
     }
 
     private void ReleaseStreams()
