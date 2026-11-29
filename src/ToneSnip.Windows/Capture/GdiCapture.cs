@@ -28,7 +28,7 @@ public static class GdiCapture
             if (cursor) DrawCursor(mem, bounds);
             Gdi32.GdiFlush();   // the pointer is GDI drawing, and the bits are read directly below
             Marshal.Copy(bits, data, 0, data.Length);
-            for (int i = 3; i < data.Length; i += 4) data[i] = 255;
+            Display.FrameConverter.MakeOpaque(data);
         }
         finally { Gdi32.SelectObject(mem, old); Gdi32.DeleteObject(dib); Gdi32.DeleteDC(mem); _ = User32.ReleaseDC(IntPtr.Zero, screen); }
     }

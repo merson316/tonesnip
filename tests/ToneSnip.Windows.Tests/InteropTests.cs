@@ -74,6 +74,28 @@ public class InteropTests
             Assert.Equal(bgra.AsSpan(y * BgraPitch, W * 4).ToArray(), rawB.Data.AsSpan(y * W * 4, W * 4).ToArray());   // the frame's own alpha kept
     }
 
+    /// <summary>The vectorised alpha fill sets byte 3 of every pixel and nothing else, at every length around the vector
+    /// width, including an odd tail and a slice that does not start on a vector boundary.</summary>
+    [Fact]
+    public void Making_pixels_opaque_sets_only_their_alpha()
+    {
+        var rng = new Random(7);
+        for (int pixels = 0; pixels <= 41; pixels++)
+            foreach (int offset in new[] { 0, 4 })
+            {
+                byte[] before = new byte[offset + pixels * 4 + 4];
+                rng.NextBytes(before);
+                byte[] after = (byte[])before.Clone();
+                FrameConverter.MakeOpaque(after.AsSpan(offset, pixels * 4));
+                for (int i = 0; i < after.Length; i++)
+                {
+                    bool alpha = i >= offset && i < offset + pixels * 4 && (i - offset) % 4 == 3;
+                    Assert.Equal(alpha ? (byte)255 : before[i], after[i]);
+                }
+            }
+        Assert.Throws<ArgumentException>(() => FrameConverter.MakeOpaque(new byte[6]));
+    }
+
     [Fact]
     public void Rows_outside_the_image_are_refused()
     {

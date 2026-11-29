@@ -29,13 +29,16 @@ internal sealed class FramePool
     /// <summary>Keys handed out since <see cref="BeginGrab"/>: what <see cref="EndGrab"/> keeps.</summary>
     private readonly HashSet<(int Output, string Role)> _touched = new();
 
+    // The buffers are not zeroed: every grab writes all of a frame buffer before anything reads it (the capture's rows,
+    // a whole-frame tonemap, or the GDI copy), and the first render of a back buffer rewrites all of it, as it already
+    // must over the previous snip's marks.
     public HalfImage Half(int output, string role, int width, int height)
     {
         lock (_gate)
         {
             _touched.Add((output, role));
             if (_half.TryGetValue((output, role), out HalfImage? img) && img.Width == width && img.Height == height) return img;
-            img = new HalfImage(width, height);
+            img = new HalfImage(width, height, GC.AllocateUninitializedArray<ushort>(checked(width * height * 4)));
             _half[(output, role)] = img;   // a resolution change replaces the buffer rather than adding one
             return img;
         }
@@ -47,7 +50,7 @@ internal sealed class FramePool
         {
             _touched.Add((output, role));
             if (_bgra.TryGetValue((output, role), out BgraImage? img) && img.Width == width && img.Height == height) return img;
-            img = BgraImage.Blank(width, height);
+            img = new BgraImage(width, height, GC.AllocateUninitializedArray<byte>(checked(width * height * 4)));
             _bgra[(output, role)] = img;
             return img;
         }

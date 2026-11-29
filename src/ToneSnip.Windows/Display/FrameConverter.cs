@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using ToneSnip.Core.Imaging;
 
 namespace ToneSnip.Windows.Display;
@@ -45,9 +47,28 @@ public static unsafe class FrameConverter
         byte* basePtr = (byte*)data;
         fixed (byte* d = bytes)
             for (int r = 0; r < rows; r++) Buffer.MemoryCopy(basePtr + (long)r * rowPitch, d + (long)(top + r) * width * 4, (long)width * 4, (long)width * 4);
-        if (!opaque) return;
-        int end = (top + rows) * width * 4;
-        for (int i = top * width * 4 + 3; i < end; i += 4) bytes[i] = 255;
+        if (opaque) MakeOpaque(bytes.AsSpan(top * width * 4, rows * width * 4));
+    }
+
+    /// <summary>Sets the alpha of every BGRA8 pixel in <paramref name="bgra"/> to 255. A pixel read as a little-endian
+    /// uint is 0xAARRGGBB, so this ORs in 0xFF000000, a vector at a time.</summary>
+    public static void MakeOpaque(Span<byte> bgra)
+    {
+        if (bgra.Length % 4 != 0) throw new ArgumentException($"{bgra.Length} bytes is not a whole number of pixels", nameof(bgra));
+        Span<uint> pixels = MemoryMarshal.Cast<byte, uint>(bgra);
+        const uint alpha = 0xFF000000u;
+        int i = 0;
+        if (Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        {
+            var a = new Vector<uint>(alpha);
+            Span<Vector<uint>> vectors = MemoryMarshal.Cast<uint, Vector<uint>>(pixels);
+            for (int v = 0; v < vectors.Length; v++) vectors[v] |= a;
+            i = vectors.Length * Vector<uint>.Count;
+        }
+        if (BitConverter.IsLittleEndian)
+            for (; i < pixels.Length; i++) pixels[i] |= alpha;
+        else
+            for (int b = i * 4 + 3; b < bgra.Length; b += 4) bgra[b] = 255;
     }
 
     private static void CheckRows(int top, int rows, int height)

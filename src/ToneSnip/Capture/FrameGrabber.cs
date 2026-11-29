@@ -295,7 +295,7 @@ public sealed class FrameGrabber(Func<SnipSettings> settings, ILog log) : IDispo
         {
             WindowCorners? read = WindowCorners.Read(keep.Width, keep.Height, corner, r => BgraPatch(sdr, r.Offset(local.Left, local.Top)), radius);
             bool blank = WindowSnip.IsBlank(sdr, BlankStep(w, h));
-            for (int i = 3; i < sdr.Data.Length; i += 4) sdr.Data[i] = 255;
+            FrameConverter.MakeOpaque(sdr.Data);
             done(new WindowGrab(new CapturedOutput(monitor with { Left = at.Left, Top = at.Top, Width = w, Height = h, Hdr = false }, null, sdr), keep, read, blank));
         });
     }
