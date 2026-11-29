@@ -43,7 +43,7 @@ public static class HdrRedaction
         for (int by = Redaction.GridStart(r.Top, origin.OriginTop, block); by < r.Bottom; by += block)
             for (int bx = Redaction.GridStart(r.Left, origin.OriginLeft, block); bx < r.Right; bx += block)
             {
-                var cell = IntRect.FromLtrb(Math.Max(bx, r.Left), Math.Max(by, r.Top), Math.Min(bx + block, r.Right), Math.Min(by + block, r.Bottom));
+                IntRect cell = Redaction.Cell(bx, by, block, r);
                 if (cell.IsEmpty) continue;
                 (float cr, float cg, float cb) = Mean(img, cell);
                 cells.Add((cell, cr, cg, cb));
@@ -90,15 +90,14 @@ public static class HdrRedaction
         (float mr, float mg, float mb) = Mean(img, r);
         float peak = Math.Max(mr, Math.Max(mg, mb));
         if (peak > clampWhite) { float k = clampWhite / peak; mr *= k; mg *= k; mb *= k; }   // never brighter than SDR white
-        (float hue, float sat, float val) = ToHsv(mr, mg, mb);
+        (float hue, float sat, float val) = Redaction.ToHsv(mr, mg, mb);
         for (int by = Redaction.GridStart(r.Top, origin.OriginTop, block); by < r.Bottom; by += block)
             for (int bx = Redaction.GridStart(r.Left, origin.OriginLeft, block); bx < r.Right; bx += block)
             {
-                var cell = IntRect.FromLtrb(Math.Max(bx, r.Left), Math.Max(by, r.Top), Math.Min(bx + block, r.Right), Math.Min(by + block, r.Bottom));
+                IntRect cell = Redaction.Cell(bx, by, block, r);
                 if (cell.IsEmpty) continue;
-                uint hsh = Redaction.Hash(seed, (uint)((by - origin.OriginTop) / block), (uint)((bx - origin.OriginLeft) / block));
-                float jv = ((hsh & 0xFFFF) / 65535f * 2 - 1) * 0.12f, jh = ((hsh >> 16) / 65535f * 2 - 1) * 6f;
-                (float cr, float cg, float cb) = FromHsv((hue + jh + 360) % 360, sat, Math.Max(0f, val * (1 + jv)));
+                (float jv, float jh) = Redaction.Jitter(seed, (by - origin.OriginTop) / block, (bx - origin.OriginLeft) / block);
+                (float cr, float cg, float cb) = Redaction.FromHsv((hue + jh + 360) % 360, sat, Math.Max(0f, val * (1 + jv)));
                 Fill(img, cell, cr, cg, cb);
             }
     }
@@ -109,21 +108,5 @@ public static class HdrRedaction
     {
         ushort hr = Transfer.FloatToHalf(r), hg = Transfer.FloatToHalf(g), hb = Transfer.FloatToHalf(b);
         for (int y = cell.Top; y < cell.Bottom; y++) for (int x = cell.Left; x < cell.Right; x++) { int i = (y * img.Width + x) * 4; img.Data[i] = hr; img.Data[i + 1] = hg; img.Data[i + 2] = hb; img.Data[i + 3] = 0x3C00; }
-    }
-
-    // HSV on unbounded linear values: V is the max channel (may exceed 1), hue and saturation are ratios, so the
-    // jitter is the same shape as the SDR filter's regardless of brightness.
-    private static (float H, float S, float V) ToHsv(float r, float g, float b)
-    {
-        float max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
-        float h = d <= 0 ? 0 : max == r ? 60 * (((g - b) / d) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
-        return ((h + 360) % 360, max <= 0 ? 0 : d / max, max);
-    }
-
-    private static (float R, float G, float B) FromHsv(float h, float s, float v)
-    {
-        float c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
-        (float r, float g, float b) = h switch { < 60 => (c, x, 0f), < 120 => (x, c, 0f), < 180 => (0f, c, x), < 240 => (0f, x, c), < 300 => (x, 0f, c), _ => (c, 0f, x) };
-        return (r + m, g + m, b + m);
     }
 }

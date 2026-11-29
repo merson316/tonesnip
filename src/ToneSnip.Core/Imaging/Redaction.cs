@@ -44,12 +44,15 @@ public static class Redaction
         for (int by = GridStart(r.Top, ot, block); by < r.Bottom; by += block)
             for (int bx = GridStart(r.Left, ol, block); bx < r.Right; bx += block)
             {
-                var cell = IntRect.FromLtrb(Math.Max(bx, r.Left), Math.Max(by, r.Top), Math.Min(bx + block, r.Right), Math.Min(by + block, r.Bottom));
+                IntRect cell = Cell(bx, by, block, r);
                 if (cell.IsEmpty) continue;
                 (byte b, byte g, byte rr) = Mean(src, cell);
                 Fill(dst, cell, b, g, rr);
             }
     }
+
+    /// <summary>The grid cell at (<paramref name="bx"/>, <paramref name="by"/>), clipped to <paramref name="r"/>.</summary>
+    internal static IntRect Cell(int bx, int by, int block, IntRect r) => new IntRect(bx, by, block, block).Intersect(r);
 
     /// <summary>First grid line at or before <paramref name="edge"/>, counting in <paramref name="block"/> steps from <paramref name="origin"/>.</summary>
     internal static int GridStart(int edge, int origin, int block)
@@ -111,10 +114,9 @@ public static class Redaction
         for (int by = GridStart(r.Top, ot, block); by < r.Bottom; by += block)
             for (int bx = GridStart(r.Left, ol, block); bx < r.Right; bx += block)
             {
-                uint hsh = Hash(seed, (uint)((by - ot) / block), (uint)((bx - ol) / block));
-                float jv = ((hsh & 0xFFFF) / 65535f * 2 - 1) * 0.12f, jh = ((hsh >> 16) / 65535f * 2 - 1) * 6f;
-                (byte rr, byte g, byte b) = FromHsv((hue + jh + 360) % 360, sat, Math.Clamp(val * (1 + jv), 0, 1));
-                Fill(dst, IntRect.FromLtrb(Math.Max(bx, r.Left), Math.Max(by, r.Top), Math.Min(bx + block, r.Right), Math.Min(by + block, r.Bottom)), b, g, rr);
+                (float jv, float jh) = Jitter(seed, (by - ot) / block, (bx - ol) / block);
+                (byte rr, byte g, byte b) = FromHsv8((hue + jh + 360) % 360, sat, Math.Clamp(val * (1 + jv), 0, 1));
+                Fill(dst, Cell(bx, by, block, r), b, g, rr);
             }
     }
 
@@ -130,17 +132,36 @@ public static class Redaction
         return h;
     }
 
-    private static (float H, float S, float V) ToHsv(byte r8, byte g8, byte b8)
+    /// <summary>A private block's seeded jitter, the same in the SDR and HDR files: a value factor offset of ±12 % and a
+    /// hue offset of ±6°, for the block <paramref name="row"/> and <paramref name="column"/> cells from the grid's
+    /// origin.</summary>
+    internal static (float Value, float Hue) Jitter(uint seed, int row, int column)
     {
-        float r = r8 / 255f, g = g8 / 255f, b = b8 / 255f, max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
-        float h = d == 0 ? 0 : max == r ? 60 * (((g - b) / d) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
-        return ((h + 360) % 360, max == 0 ? 0 : d / max, max);
+        uint hsh = Hash(seed, (uint)row, (uint)column);
+        return (((hsh & 0xFFFF) / 65535f * 2 - 1) * 0.12f, ((hsh >> 16) / 65535f * 2 - 1) * 6f);
     }
 
-    private static (byte R, byte G, byte B) FromHsv(float h, float s, float v)
+    private static (float H, float S, float V) ToHsv(byte r8, byte g8, byte b8) => ToHsv(r8 / 255f, g8 / 255f, b8 / 255f);
+
+    private static (byte R, byte G, byte B) FromHsv8(float h, float s, float v)
+    {
+        (float r, float g, float b) = FromHsv(h, s, v);
+        return ((byte)Math.Round(r * 255), (byte)Math.Round(g * 255), (byte)Math.Round(b * 255));
+    }
+
+    /// <summary>HSV of linear or encoded RGB. Unbounded values are fine (the HDR file's): V is the max channel, which may
+    /// exceed 1, and hue and saturation are ratios, so the jitter has the same shape at any brightness.</summary>
+    internal static (float H, float S, float V) ToHsv(float r, float g, float b)
+    {
+        float max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+        float h = d <= 0 ? 0 : max == r ? 60 * (((g - b) / d) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+        return ((h + 360) % 360, max <= 0 ? 0 : d / max, max);
+    }
+
+    internal static (float R, float G, float B) FromHsv(float h, float s, float v)
     {
         float c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
         (float r, float g, float b) = h switch { < 60 => (c, x, 0f), < 120 => (x, c, 0f), < 180 => (0f, c, x), < 240 => (0f, x, c), < 300 => (x, 0f, c), _ => (c, 0f, x) };
-        return ((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+        return (r + m, g + m, b + m);
     }
 }
