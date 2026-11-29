@@ -78,7 +78,7 @@ public sealed partial class TrayMenu
     private const int MimBackground = 0x0002, MimApplyToSubmenus = unchecked((int)0x80000000);
     private const uint TpmLeftAlign = 0x0000, TpmBottomAlign = 0x0020, TpmRightButton = 0x0002, TpmReturnCmd = 0x0100;
     private const uint OdtMenu = 1, OdsSelected = 0x0001;
-    private const int NullPen = 8, MonitorDefaultToNearest = 2, SmCxMenuCheck = 71;
+    private const int NullPen = 8, SmCxMenuCheck = 71;
     private const uint SpiGetFontSmoothing = 0x004A, SpiGetFontSmoothingType = 0x200A;
     private const int FeFontSmoothingClearType = 2;
     /// <summary>GDI+ text gamma, 0-12, per theme; see <see cref="Context"/> for why the two differ.</summary>
@@ -111,7 +111,7 @@ public sealed partial class TrayMenu
             // The hook is claimed only while the menu is up, since WM_MEASUREITEM/WM_DRAWITEM arrive only inside
             // TrackPopupMenuEx. Set inside the try because the setter throws if another hook holds the window.
             _window.Hook = OnMessage;
-            _scaleNumerator = DpiAt(x, y);
+            _scaleNumerator = Dpi.AtPoint(x, y);
             BuildTheme(IsHighContrast());
             MeasureItems();
             menu = Build();
@@ -498,9 +498,9 @@ public sealed partial class TrayMenu
         _ink = highContrast ? Palette.HighContrast() : Palette.App(IsDark());
         _fonts?.Dispose();
         _fonts = NewInk();          // one set for the whole pass, at this pass's DPI
-        _surfaceBrush = Gdi32.CreateSolidBrush(Ref(_ink.Surface));
-        _hoverBrush = Gdi32.CreateSolidBrush(Ref(_ink.Hover));
-        _separatorBrush = Gdi32.CreateSolidBrush(Ref(_ink.Separator));
+        _surfaceBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(_ink.Surface));
+        _hoverBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(_ink.Hover));
+        _separatorBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(_ink.Separator));
     }
 
     private void ReleaseTheme()
@@ -521,20 +521,6 @@ public sealed partial class TrayMenu
         return 0xFF000000u | (Mix(16) << 16) | (Mix(8) << 8) | Mix(0);
     }
 
-    /// <summary>0xAARRGGBB to a GDI COLORREF (0x00BBGGRR).</summary>
-    private static uint Ref(uint argb) => ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
-
-    private static int DpiAt(int x, int y)
-    {
-        try
-        {
-            IntPtr monitor = User32.MonitorFromPoint(((long)(uint)y << 32) | (uint)x, MonitorDefaultToNearest);
-            if (Shcore.GetDpiForMonitor(monitor, 0 /*MDT_EFFECTIVE_DPI*/, out uint dpiX, out _) == 0 && dpiX > 0) return (int)dpiX;
-        }
-        catch (DllNotFoundException) { }
-        catch (EntryPointNotFoundException) { }
-        return 96;
-    }
 
     #endregion
 }

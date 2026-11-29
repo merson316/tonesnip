@@ -95,13 +95,8 @@ public static class TrayGlyph
     public static IntPtr CreateIcon(int size, uint argb)
     {
         size = Math.Clamp(size, 8, 256);
-        var header = new Gdi32.BitmapInfoHeader
-        {
-            Size = (uint)Marshal.SizeOf<Gdi32.BitmapInfoHeader>(),
-            Width = size, Height = -size,   // negative: top-down, which is how GDI+ draws into it
-            Planes = 1, BitCount = 32,
-        };
-        IntPtr colour = Gdi32.CreateDIBSection(IntPtr.Zero, ref header, 0 /*DIB_RGB_COLORS*/, out IntPtr bits, IntPtr.Zero, 0);
+        // Top-down, which is how GDI+ draws into it.
+        IntPtr colour = Gdi32.CreateTopDownDib(IntPtr.Zero, size, size, out IntPtr bits);
         if (colour == IntPtr.Zero) return IntPtr.Zero;
         // An all-zero AND mask means "take every pixel from the colour bitmap"; the alpha channel does the shaping.
         IntPtr mask = Gdi32.CreateBitmap(size, size, 1, 1, new byte[((size + 31) / 32) * 4 * size]);

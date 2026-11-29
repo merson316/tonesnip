@@ -7,7 +7,6 @@ namespace ToneSnip.App.Interop;
 public static class Native
 {
     private const uint SpiGetWorkArea = 0x0030;
-    private const uint MonitorDefaultToNearest = 2;
     public const int WsExNoActivate = 0x08000000, WsExToolWindow = 0x00000080, GwlExStyle = -20, GwlpHwndParent = -8;
 
     public static (int X, int Y) CursorPos() { User32.GetCursorPos(out User32.Point p); return (p.X, p.Y); }
@@ -41,18 +40,7 @@ public static class Native
     /// Physical pixels per effective pixel for the monitor holding a physical-pixel rectangle. Popups need this before
     /// they are on that monitor, since they lay out parked off-screen at another monitor's scale. Falls back to 1.0.
     /// </summary>
-    public static double ScaleAt(IntRect area)
-    {
-        try
-        {
-            var r = new User32.Rect { Left = area.Left, Top = area.Top, Right = area.Right, Bottom = area.Bottom };
-            IntPtr monitor = User32.MonitorFromRect(ref r, MonitorDefaultToNearest);
-            if (Shcore.GetDpiForMonitor(monitor, 0 /*MDT_EFFECTIVE_DPI*/, out uint dpiX, out _) == 0 && dpiX > 0) return dpiX / 96.0;
-        }
-        catch (DllNotFoundException) { }
-        catch (EntryPointNotFoundException) { }
-        return 1.0;
-    }
+    public static double ScaleAt(IntRect area) => Dpi.Of(area) / 96.0;
 
     /// <summary>Where a window's client area starts on the desktop, in physical pixels. WinUI has no PointToScreen,
     /// so an element's own offset (in effective pixels, scaled) is added to this instead.</summary>

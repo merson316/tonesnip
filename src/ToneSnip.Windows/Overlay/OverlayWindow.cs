@@ -90,16 +90,16 @@ public sealed class OverlayWindow : IDisposable
         try
         {
             _memDc = Gdi32.CreateCompatibleDC(screen);
-            _dib = Gdi.CreateDib(screen, bounds.Width, bounds.Height, out _bits);
+            _dib = Gdi32.CreateTopDownDib(screen, bounds.Width, bounds.Height, out _bits);
         }
         finally { _ = User32.ReleaseDC(IntPtr.Zero, screen); }
         if (_memDc == IntPtr.Zero || _dib == IntPtr.Zero) { Release(); throw new InvalidOperationException("overlay: could not create the double buffer"); }
         _oldBitmap = Gdi32.SelectObject(_memDc, _dib);
 
-        _penLasso = Gdi32.CreatePen(Gdi.PsSolid, 2, Gdi.Ref(0xFFFFFFFF));
-        _pillBrush = Gdi32.CreateSolidBrush(Gdi.Ref(0xFF202020));
-        _accentBrush = Gdi32.CreateSolidBrush(Gdi.Ref(host.FrameAccent));
-        _keylineBrush = Gdi32.CreateSolidBrush(Gdi.Ref(0xFF000000));
+        _penLasso = Gdi32.CreatePen(Gdi.PsSolid, 2, Gdi32.ColorRef(0xFFFFFFFF));
+        _pillBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(0xFF202020));
+        _accentBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(host.FrameAccent));
+        _keylineBrush = Gdi32.CreateSolidBrush(Gdi32.ColorRef(0xFF000000));
         _updateRgn = Gdi32.CreateRectRgn(0, 0, 0, 0);
         _style = host.FrameStyle;
 
@@ -112,8 +112,7 @@ public sealed class OverlayWindow : IDisposable
 
         // The window covers exactly one monitor, so its DPI is that monitor's. The overlay lives for one snip, so a
         // scaling change while it is up (WM_DPICHANGED) is not followed.
-        uint dpi = User32.GetDpiForWindow(Hwnd);
-        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        double scale = Dpi.OfWindow(Hwnd) / 96.0;
         _pill = CursorPillLayout.For(scale);
         _viewfinder = ViewfinderLayout.For(scale);
         _guides = GuidesLayout.For(scale);
@@ -433,7 +432,7 @@ public sealed class OverlayWindow : IDisposable
             else if (_host.PillText(_bounds) is string text) Pill(text, lx, ly);
         }
 
-        Gdi32.BitBlt(dc, clip.Left, clip.Top, clip.Width, clip.Height, _memDc, clip.Left, clip.Top, Gdi.SrcCopy);
+        Gdi32.BitBlt(dc, clip.Left, clip.Top, clip.Width, clip.Height, _memDc, clip.Left, clip.Top, Gdi32.SrcCopy);
     }
 
     /// <summary>How far the Viewfinder hairline and the guide lines lift the pixels under them towards white, of 255.</summary>
@@ -513,8 +512,8 @@ public sealed class OverlayWindow : IDisposable
         }
         for (int i = 1; i < g.Source; i++)
         {
-            Gdi.Shade(bits, w, new IntRect(loupe.Left + i * cell, loupe.Top, 1, loupe.Height).Intersect(clip), keep: 200);
-            Gdi.Shade(bits, w, new IntRect(loupe.Left, loupe.Top + i * cell, loupe.Width, 1).Intersect(clip), keep: 200);
+            Gdi.Shade(bits, w, new IntRect(loupe.Left + i * cell, loupe.Top, 1, loupe.Height).Intersect(clip), keep: LoupeRaster.GridKeep);
+            Gdi.Shade(bits, w, new IntRect(loupe.Left, loupe.Top + i * cell, loupe.Width, 1).Intersect(clip), keep: LoupeRaster.GridKeep);
         }
         var centre = new IntRect(loupe.Left + half * cell, loupe.Top + half * cell, cell, cell);
         TintRing(bits, clip, centre, g.Edge, amount: 255);
@@ -572,7 +571,7 @@ public sealed class OverlayWindow : IDisposable
         Gdi32.SelectObject(_memDc, oldPen);
         Gdi32.SelectObject(_memDc, oldBrush);
         _ = Gdi32.SetBkMode(_memDc, Gdi.TransparentBk);
-        _ = Gdi32.SetTextColor(_memDc, Gdi.Ref(0xFFFFFFFF));
+        _ = Gdi32.SetTextColor(_memDc, Gdi32.ColorRef(0xFFFFFFFF));
         var area = new User32.Rect { Left = box.Left + padX, Top = box.Top + padY, Right = box.Right, Bottom = box.Bottom };
         User32.DrawTextW(_memDc, text, text.Length, ref area, Gdi.DtLeft | Gdi.DtTop | Gdi.DtSingleLine | Gdi.DtNoPrefix);
     }

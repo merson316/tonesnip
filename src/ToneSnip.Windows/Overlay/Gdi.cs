@@ -8,7 +8,7 @@ namespace ToneSnip.Windows.Overlay;
 /// <summary>
 /// The overlay's GDI plumbing: a top-down 32-bpp DIB section as the double buffer, the row copy out of the frozen
 /// frame's pinned BGRA buffer, the software dim, and the constants for the pens, brushes and font the paint path
-/// reuses. The imports themselves are in <see cref="Gdi32"/>.
+/// reuses. The imports themselves, the DIB section and the COLORREF conversion are in <see cref="Gdi32"/>.
 /// <para>
 /// The double buffer is a DIB section so the dim can be applied to its bytes in place (GDI has no alpha blend for
 /// FillRect, and a translucent GDI+ fill per mouse move is expensive), and so dirty rows can be copied straight in.
@@ -16,25 +16,9 @@ namespace ToneSnip.Windows.Overlay;
 /// </summary>
 internal static class Gdi
 {
-    internal const uint SrcCopy = 0x00CC0020;
     internal const int PsSolid = 0, NullBrush = 5, NullPen = 8, TransparentBk = 1, DefaultCharSet = 1, ClearTypeQuality = 5;
     internal const uint DtLeft = 0x0000, DtTop = 0x0000, DtSingleLine = 0x0020, DtNoPrefix = 0x0800;
     internal const int FwNormal = 400, FwSemibold = 600;
-
-    /// <summary>A top-down 32-bpp BI_RGB DIB section and the pointer to its pixels; the stride is always width * 4.</summary>
-    internal static IntPtr CreateDib(IntPtr referenceDc, int width, int height, out IntPtr bits)
-    {
-        var header = new Gdi32.BitmapInfoHeader
-        {
-            Size = (uint)Marshal.SizeOf<Gdi32.BitmapInfoHeader>(),
-            Width = width, Height = -height,   // negative: top-down, so its rows line up with BgraImage's
-            Planes = 1, BitCount = 32,
-        };
-        return Gdi32.CreateDIBSection(referenceDc, ref header, 0 /*DIB_RGB_COLORS*/, out bits, IntPtr.Zero, 0);
-    }
-
-    /// <summary>0xAARRGGBB to a GDI COLORREF (0x00BBGGRR).</summary>
-    internal static uint Ref(uint argb) => ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
 
     /// <summary>Copies <paramref name="area"/>'s rows between two same-size top-down BGRA buffers. No allocation.</summary>
     internal static unsafe void CopyRows(byte* src, byte* dst, int widthPixels, IntRect area)

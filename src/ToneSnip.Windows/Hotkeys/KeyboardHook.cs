@@ -28,7 +28,6 @@ public sealed partial class KeyboardHook : IDisposable
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookExW(int idHook, HookProc lpfn, IntPtr hMod, uint dwThreadId);
     [LibraryImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool UnhookWindowsHookEx(IntPtr hhk);
     [LibraryImport("user32.dll")] private static partial IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
-    [LibraryImport("user32.dll")] private static partial short GetAsyncKeyState(int vKey);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetMessageW(out Msg msg, IntPtr hWnd, uint min, uint max);
     [LibraryImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool PostThreadMessageW(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
     [LibraryImport("user32.dll", SetLastError = true)] private static partial uint SendInput(uint count, [In] Input[] inputs, int size);
@@ -197,7 +196,7 @@ public sealed partial class KeyboardHook : IDisposable
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    private static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+    private static bool Down(int vk) => (User32.GetAsyncKeyState(vk) & 0x8000) != 0;
 
     /// <summary>Re-installs the hook now rather than at the next periodic re-arm; for use after a resume, an unlock or a
     /// long GC pause, any of which can make Windows remove it, and when the user asks for it from the tray.</summary>

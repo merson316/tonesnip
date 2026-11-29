@@ -24,6 +24,25 @@ public static partial class Gdi32
 
     [StructLayout(LayoutKind.Sequential)] public struct Size { public int Cx, Cy; }
 
+    /// <summary>BitBlt's plain copy raster operation.</summary>
+    public const uint SrcCopy = 0x00CC0020;
+
+    /// <summary>A top-down 32-bpp BI_RGB DIB section and the pointer to its pixels; the stride is always width * 4.
+    /// Zero when GDI could not create it.</summary>
+    public static IntPtr CreateTopDownDib(IntPtr referenceDc, int width, int height, out IntPtr bits)
+    {
+        var header = new BitmapInfoHeader
+        {
+            Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
+            Width = width, Height = -height,   // negative: top-down, so its rows line up with BgraImage's
+            Planes = 1, BitCount = 32,
+        };
+        return CreateDIBSection(referenceDc, ref header, 0 /*DIB_RGB_COLORS*/, out bits, IntPtr.Zero, 0);
+    }
+
+    /// <summary>0xAARRGGBB to a GDI COLORREF (0x00BBGGRR).</summary>
+    public static uint ColorRef(uint argb) => ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
+
     // ----- DCs and bitmaps -----
     [LibraryImport(Dll)] public static partial IntPtr CreateCompatibleDC(IntPtr dc);
     [LibraryImport(Dll)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DeleteDC(IntPtr dc);
