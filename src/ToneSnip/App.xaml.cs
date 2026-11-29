@@ -332,12 +332,14 @@ public partial class App : Application
     /// field because an unreferenced DispatcherQueueTimer can be collected before it ticks.</summary>
     public void Snip(SnipMode mode, int? delay = null)
     {
-        _snipDelay ??= Ui.CreateTimer();
+        if (_snipDelay == null)
+        {
+            _snipDelay = Ui.CreateTimer();
+            _snipDelay.Interval = TimeSpan.FromMilliseconds(350);
+            _snipDelay.IsRepeating = false;
+            _snipDelay.Tick += OnSnipDelayTick;   // once: the timer and the app live as long as each other
+        }
         _snipDelay.Stop();
-        _snipDelay.Interval = TimeSpan.FromMilliseconds(350);
-        _snipDelay.IsRepeating = false;
-        _snipDelay.Tick -= OnSnipDelayTick;   // never subscribe twice
-        _snipDelay.Tick += OnSnipDelayTick;
         _pendingSnip = (mode, delay ?? Settings.DefaultDelay);
         _snipDelay.Start();
     }
@@ -345,7 +347,6 @@ public partial class App : Application
     private void OnSnipDelayTick(DispatcherQueueTimer timer, object args)
     {
         timer.Stop();
-        timer.Tick -= OnSnipDelayTick;
         if (_pendingSnip is { } pending) StartSnip(pending.Mode, pending.Delay);
         _pendingSnip = null;
     }

@@ -39,11 +39,9 @@ public sealed partial class ViewerWindow
     /// <summary>Outcome of the last finished sidecar write. The close checks it: a Save onto an HDR-only target
     /// (.jxr/.hdr.png/.hdr.jpg) has nothing else on disk to show for itself, so a failed write must not close.</summary>
     private bool _hdrWriteOk = true;
-    /// <summary>The "HDR copy written" note's dwell timer and its fade, both cancelled when the window closes.</summary>
+    /// <summary>The "HDR copy written" note's dwell timer, made on first use and reused, and its fade; both cancelled
+    /// when the window closes, which also detaches the timer's Tick.</summary>
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _hdrDoneTimer;
-    /// <summary>The dwell timer's handler, kept so it can be detached: a stopped DispatcherQueueTimer still holds its
-    /// Tick, and the Tick holds this window.</summary>
-    private global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Dispatching.DispatcherQueueTimer, object>? _hdrDoneTick;
     private Storyboard? _hdrDoneFade;
 
     /// <summary>
@@ -292,25 +290,20 @@ public sealed partial class ViewerWindow
         HideHdrDone();
         HdrDone.Opacity = 1;
         ShowNote(HdrDone, true);
-        Microsoft.UI.Dispatching.DispatcherQueueTimer timer = DispatcherQueue.CreateTimer();
-        timer.Interval = HdrDoneFor;
-        timer.IsRepeating = false;
-        // Kept so it can be detached when it fires or when HideHdrDone runs early: a stopped timer still holds its
-        // Tick, and the Tick closes over this window.
-        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Dispatching.DispatcherQueueTimer, object>? tick = null;
-        tick = (t, _) =>
+        if (_hdrDoneTimer == null)
         {
-            t.Stop();
-            t.Tick -= tick;
-            if (!ReferenceEquals(_hdrDoneTimer, t) || _closed) return;
-            _hdrDoneTimer = null;
-            _hdrDoneTick = null;
-            FadeHdrDoneOut();
-        };
-        timer.Tick += tick;
-        _hdrDoneTick = tick;
-        _hdrDoneTimer = timer;
-        timer.Start();
+            _hdrDoneTimer = DispatcherQueue.CreateTimer();
+            _hdrDoneTimer.Interval = HdrDoneFor;
+            _hdrDoneTimer.IsRepeating = false;
+            _hdrDoneTimer.Tick += OnHdrDoneElapsed;
+        }
+        _hdrDoneTimer.Start();
+    }
+
+    private void OnHdrDoneElapsed(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
+    {
+        timer.Stop();
+        if (!_closed) FadeHdrDoneOut();
     }
 
     private void FadeHdrDoneOut()
@@ -329,13 +322,7 @@ public sealed partial class ViewerWindow
     /// <summary>Takes the note down at once, whatever stage it is at; the next write starts the two-second dwell over.</summary>
     private void HideHdrDone()
     {
-        if (_hdrDoneTimer is { } timer)
-        {
-            timer.Stop();
-            if (_hdrDoneTick != null) timer.Tick -= _hdrDoneTick;
-        }
-        _hdrDoneTimer = null;
-        _hdrDoneTick = null;
+        _hdrDoneTimer?.Stop();
         _hdrDoneFade?.Stop();
         _hdrDoneFade = null;
         HdrDone.Opacity = 1;

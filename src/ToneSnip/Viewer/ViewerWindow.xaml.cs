@@ -623,6 +623,8 @@ public sealed partial class ViewerWindow : Window
             _toolRowAnim?.Stop(); _toolRowAnim = null;
             StopZoomAnimation();
             HideHdrDone();   // the dwell timer would otherwise tick into a closed window
+            // Detached as well: a stopped timer still holds its Tick, and the Tick holds this window.
+            if (_hdrDoneTimer is { } hdrDoneTimer) { hdrDoneTimer.Tick -= OnHdrDoneElapsed; _hdrDoneTimer = null; }
             // Stopped and detached: a stopped timer still holds its Tick, and the Tick holds this window.
             if (_noteTimer is { } noteTimer) { noteTimer.Stop(); noteTimer.Tick -= OnNoteElapsed; _noteTimer = null; }
             Surface.ColourPicked -= OnColourPicked;
