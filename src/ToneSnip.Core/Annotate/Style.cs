@@ -1,3 +1,5 @@
+using ToneSnip.Core.Color;
+
 namespace ToneSnip.Core.Annotate;
 
 /// <summary>Current drawing style. Colours are ARGB; widths and sizes are physical pixels. <see cref="TextBox"/> puts
@@ -17,8 +19,7 @@ public sealed record Style(uint Color, int Width, int TextSize, bool TextBox = f
     /// (4.5:1), as Windows puts white on its own blue, otherwise whichever of black and white contrasts more.</summary>
     public static uint InkOn(uint argb)
     {
-        static double Lin(uint c) { double v = c / 255.0; return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
-        double l = 0.2126 * Lin((argb >> 16) & 0xFF) + 0.7152 * Lin((argb >> 8) & 0xFF) + 0.0722 * Lin(argb & 0xFF);
+        double l = Transfer.RelativeLuminance(argb);
         double onWhite = 1.05 / (l + 0.05), onBlack = (l + 0.05) / 0.05;
         return onWhite >= 4.5 || onWhite >= onBlack ? 0xFFFFFFFF : 0xFF000000;
     }

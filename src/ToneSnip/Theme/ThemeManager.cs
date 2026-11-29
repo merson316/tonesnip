@@ -154,21 +154,10 @@ public static class ThemeManager
     /// at a relative luminance of about 0.179).</summary>
     internal static global::Windows.UI.Color OnAccent(global::Windows.UI.Color c)
     {
-        double l = RelativeLuminance(c);
+        double l = Core.Color.Transfer.RelativeLuminance((uint)c.R << 16 | (uint)c.G << 8 | c.B);
         double onBlack = (l + 0.05) / 0.05;
         double onWhite = 1.05 / (l + 0.05);
         return onBlack >= onWhite ? Colors.Black : Colors.White;
-    }
-
-    /// <summary>WCAG 2 relative luminance: each channel un-gamma'd, then the 0.2126 / 0.7152 / 0.0722 sum.</summary>
-    private static double RelativeLuminance(global::Windows.UI.Color c)
-    {
-        static double Linear(byte v)
-        {
-            double s = v / 255.0;
-            return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        }
-        return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
     }
 
     /// <summary>The applied theme's <c>SurfaceBase</c>, for the harness: <c>RenderTargetBitmap</c> does not draw the
