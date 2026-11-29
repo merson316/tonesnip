@@ -533,12 +533,11 @@ public partial class App : Application
 
     private void OnHotkey(string action)
     {
+        // The mode actions are named as SnipModes names them (SnipSettings.Bindings). TryParse also takes spellings no
+        // binding uses ("rectangle", "fullscreen", "freeform"), and none of the other actions.
+        if (SnipModes.TryParse(action, out SnipMode mode)) { StartSnip(mode, Settings.DefaultDelay); return; }
         switch (action)
         {
-            case "region": StartSnip(SnipMode.Rectangle, Settings.DefaultDelay); break;
-            case "window": StartSnip(SnipMode.Window, Settings.DefaultDelay); break;
-            case "fullScreenAll": StartSnip(SnipMode.FullScreenAll, Settings.DefaultDelay); break;
-            case "activeWindow": StartSnip(SnipMode.ActiveWindow, Settings.DefaultDelay); break;
             case "history": ToggleFlyout(); break;
             case "cancelCountdown": Session.CancelCountdown(); break;
             case "escapeSnip": Session.EscapeOverlay(); break;
