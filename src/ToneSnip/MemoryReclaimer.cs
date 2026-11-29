@@ -107,18 +107,19 @@ internal sealed class MemoryReclaimer
     /// blocking pause also stalls the keyboard hook's callback. Finalizers queued by this collection still run straight
     /// after it and free their native memory; only their small managed shells wait for a later collection.</para>
     /// <para>The collection is blocking because the LOH is compacted only by a blocking gen 2 once
-    /// <c>CompactOnce</c> is set. Busy is checked after the sleep, since a new snip may have started meanwhile; if so
+    /// <c>CompactOnce</c> is set. Busy is checked after the delay, since a new snip may have started meanwhile; if so
     /// this gives up, and that snip's own <c>Idle</c> re-arms it.</para>
     /// </summary>
     public void Reclaim(string label)
     {
         ReleaseWhenIdle();
         if (Interlocked.Exchange(ref _reclaiming, 1) == 1) return;
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
-                Thread.Sleep(1000);
+                // A timer, not a sleep, so no pool thread is held for the second.
+                await Task.Delay(1000);
                 if (_session()?.Busy == true) return;   // a snip started meanwhile; its Idle re-arms this
                 CompactingCollect();
                 using var me = Process.GetCurrentProcess();
