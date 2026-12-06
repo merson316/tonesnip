@@ -1,6 +1,7 @@
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using ToneSnip.Core.Imaging;
+using ToneSnip.Windows.Interop;
+using Windows.Win32.Graphics.Imaging;
+using Windows.Win32.System.Com;
 
 namespace ToneSnip.Windows.Imaging;
 
@@ -8,37 +9,34 @@ namespace ToneSnip.Windows.Imaging;
 /// Decodes a JPEG XR back to half floats: the Settings preview's packed frame, and in `--selftest` the HDR sidecar,
 /// checked bit-exact. It stays beside <see cref="Wic"/>, which is internal to this assembly.
 /// </summary>
-public static class JxrDecoder
+public static unsafe class JxrDecoder
 {
     public static HalfImage DecodeHalf(byte[] jxr)
     {
-        IWICImagingFactory factory = Wic.CreateFactory();
+        IWICImagingFactory* factory = Wic.CreateFactory();
+        IStream* stream = null;
+        IWICBitmapDecoder* decoder = null;
+        IWICBitmapFrameDecode* frame = null;
         try
         {
-            IStream? stream = null;
-            IWICBitmapDecoder? decoder = null;
-            IWICBitmapFrameDecode? frame = null;
-            try
-            {
-                stream = Wic.MemoryStream(jxr);
-                Wic.Check(factory.CreateDecoderFromStream(stream, IntPtr.Zero, Wic.DecodeCacheOnDemand, out decoder), "CreateDecoderFromStream");
-                Wic.Check(decoder.GetFrame(0, out frame), "GetFrame");
-                Wic.Check(frame.GetSize(out uint w, out uint h), "GetSize");
-                Wic.Check(frame.GetPixelFormat(out Guid pf), "GetPixelFormat");
-                if (pf != Wic.Pf64bppRgbaHalf) throw new InvalidOperationException($"decoded pixel format is {pf}, not 64bppRGBAHalf");
-                var img = new HalfImage((int)w, (int)h);
-                GCHandle hnd = GCHandle.Alloc(img.Data, GCHandleType.Pinned);
-                try { Wic.Check(frame.CopyPixels(IntPtr.Zero, w * 8, w * h * 8, hnd.AddrOfPinnedObject()), "CopyPixels"); }
-                finally { hnd.Free(); }
-                return img;
-            }
-            finally
-            {
-                if (frame != null) Marshal.ReleaseComObject(frame);
-                if (decoder != null) Marshal.ReleaseComObject(decoder);
-                if (stream != null) Marshal.ReleaseComObject(stream);
-            }
+            stream = Wic.MemoryStream(jxr);
+            decoder = factory->CreateDecoderFromStream(stream, null, WICDecodeOptions.WICDecodeMetadataCacheOnDemand);
+            decoder->GetFrame(0, &frame);
+            uint w, h;
+            frame->GetSize(&w, &h);
+            Guid pf;
+            frame->GetPixelFormat(&pf);
+            if (pf != Wic.Pf64bppRgbaHalf) throw new InvalidOperationException($"decoded pixel format is {pf}, not 64bppRGBAHalf");
+            var img = new HalfImage((int)w, (int)h);
+            fixed (ushort* p = img.Data) frame->CopyPixels(null, w * 8, w * h * 8, (byte*)p);
+            return img;
         }
-        finally { Marshal.ReleaseComObject(factory); }
+        finally
+        {
+            ComPtr.Release(ref frame);
+            ComPtr.Release(ref decoder);
+            ComPtr.Release(ref stream);
+            ComPtr.Release(ref factory);
+        }
     }
 }

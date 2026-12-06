@@ -6,3 +6,16 @@ IUIAutomationCacheRequest
 IUIAutomationCondition
 TreeScope
 UIA_PROPERTY_ID
+IWICImagingFactory
+IWICBitmapEncoder
+IWICBitmapFrameEncode
+IWICBitmapDecoder
+IWICBitmapFrameDecode
+IWICFormatConverter
+IPropertyBag2
+SHCreateMemStream
+SHCreateStreamOnFileEx
+CoCreateInstance
+IGraphicsCaptureItemInterop
+IDirect3DDxgiInterfaceAccess
+CLSID_WICImagingFactory

@@ -1,12 +1,13 @@
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
+using ToneSnip.Windows.Interop;
+using Windows.Win32.Graphics.Imaging;
+using Windows.Win32.System.Com;
 using ToneSnip.Core.Config;
 using ToneSnip.Core.Imaging;
 
 namespace ToneSnip.Windows.Imaging;
 
 /// <summary>PNG/JPEG encoding, decoding and thumbnails through WIC.</summary>
-public static class Bitmaps
+public static unsafe class Bitmaps
 {
     public static byte[] EncodePng(BgraImage img) => WicEncode.Run(Wic.ContainerPng, Wic.Pf32bppBgra, img.Width, img.Height, img.Width * 4, img.Data, null);
 
@@ -28,7 +29,7 @@ public static class Bitmaps
 
     private static RowsFill BgrOnWhite(BgraImage img) => (top, count, rows) => Flatten.ToBgrOnWhite(img, top, count, rows);
 
-    private static Action<IPropertyBag2> JpegQuality(int quality) => bag => Wic.SetOption(bag, "ImageQuality", Math.Clamp(quality, 1, 100) / 100f);
+    private static EncoderOption[] JpegQuality(int quality) => [new("ImageQuality", Math.Clamp(quality, 1, 100) / 100f)];
 
     /// <summary>An 8-bit grayscale JPEG, for the UltraHDR gain map, whose rows <paramref name="fill"/> computes a band
     /// at a time, so the map is never held whole (<see cref="Core.Hdr.GainMapper.Fill"/>).</summary>
@@ -42,39 +43,37 @@ public static class Bitmaps
     /// <summary>Any container WIC knows (PNG, JPEG, JPEG XR, BMP, …) to straight-alpha BGRA.</summary>
     public static BgraImage Decode(byte[] bytes)
     {
-        IWICImagingFactory factory = Wic.CreateFactory();
-        IStream? stream = null;
+        IWICImagingFactory* factory = Wic.CreateFactory();
+        IStream* stream = null;
+        IWICBitmapDecoder* decoder = null;
+        IWICBitmapFrameDecode* frame = null;
+        IWICFormatConverter* conv = null;
         try
         {
-            stream = Wic.MemoryStream(bytes);   // inside the try: a throw out here would leak the factory RCW
-            IWICBitmapDecoder? decoder = null;
-            IWICBitmapFrameDecode? frame = null;
-            IWICFormatConverter? conv = null;
-            try
-            {
-                Wic.Check(factory.CreateDecoderFromStream(stream, IntPtr.Zero, Wic.DecodeCacheOnDemand, out decoder), "CreateDecoderFromStream");
-                Wic.Check(decoder.GetFrame(0, out frame), "GetFrame");
-                Wic.Check(factory.CreateFormatConverter(out conv), "CreateFormatConverter");
-                Guid bgra = Wic.Pf32bppBgra;
-                Wic.Check(conv.Initialize((IWICBitmapSource)frame, ref bgra, 0, IntPtr.Zero, 0.0, 0), "IWICFormatConverter.Initialize");
-                Wic.Check(conv.GetSize(out uint w, out uint h), "GetSize");
-                // The size comes from the file's own header, and the files decoded here are history entries named by a
-                // user-editable JSON file, so a tiny file must not be able to demand gigabytes.
-                if (w == 0 || h == 0 || (ulong)w * h > MaxDecodePixels) throw new InvalidDataException($"image header claims {w}x{h}, over the {MaxDecodePixels / 1_000_000} megapixel limit");
-                var img = BgraImage.Blank((int)w, (int)h);
-                GCHandle hnd = GCHandle.Alloc(img.Data, GCHandleType.Pinned);
-                try { Wic.Check(conv.CopyPixels(IntPtr.Zero, w * 4, w * h * 4, hnd.AddrOfPinnedObject()), "CopyPixels"); }
-                finally { hnd.Free(); }
-                return img;
-            }
-            finally
-            {
-                if (conv != null) Marshal.ReleaseComObject(conv);
-                if (frame != null) Marshal.ReleaseComObject(frame);
-                if (decoder != null) Marshal.ReleaseComObject(decoder);
-            }
+            stream = Wic.MemoryStream(bytes);
+            decoder = factory->CreateDecoderFromStream(stream, null, WICDecodeOptions.WICDecodeMetadataCacheOnDemand);
+            decoder->GetFrame(0, &frame);
+            factory->CreateFormatConverter(&conv);
+            Guid bgra = Wic.Pf32bppBgra;
+            // A frame is an IWICBitmapSource: its interface extends that one, so the pointer is one to the source too.
+            conv->Initialize((IWICBitmapSource*)frame, &bgra, WICBitmapDitherType.WICBitmapDitherTypeNone, null, 0.0, WICBitmapPaletteType.WICBitmapPaletteTypeCustom);
+            uint w, h;
+            conv->GetSize(&w, &h);
+            // The size comes from the file's own header, and the files decoded here are history entries named by a
+            // user-editable JSON file, so a tiny file must not be able to demand gigabytes.
+            if (w == 0 || h == 0 || (ulong)w * h > MaxDecodePixels) throw new InvalidDataException($"image header claims {w}x{h}, over the {MaxDecodePixels / 1_000_000} megapixel limit");
+            var img = BgraImage.Blank((int)w, (int)h);
+            fixed (byte* p = img.Data) conv->CopyPixels(null, w * 4, w * h * 4, p);
+            return img;
         }
-        finally { if (stream != null) Marshal.ReleaseComObject(stream); Marshal.ReleaseComObject(factory); }
+        finally
+        {
+            ComPtr.Release(ref conv);
+            ComPtr.Release(ref frame);
+            ComPtr.Release(ref decoder);
+            ComPtr.Release(ref stream);
+            ComPtr.Release(ref factory);
+        }
     }
 
     /// <summary>Nearest-neighbour downscale so the longest edge is at most <paramref name="maxEdge"/> (history thumbnails).</summary>

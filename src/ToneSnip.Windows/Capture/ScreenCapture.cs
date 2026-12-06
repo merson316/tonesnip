@@ -12,6 +12,10 @@ using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;
 using Windows.Security.Authorization.AppCapabilityAccess;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using DxgiInterfaceAccess = Windows.Win32.System.WinRT.Direct3D11.IDirect3DDxgiInterfaceAccess;
+using Windows.Win32.System.WinRT.Graphics.Capture;
 using WinRT;
 
 namespace ToneSnip.Windows.Capture;
@@ -573,19 +577,6 @@ public sealed class ScreenCapture(ILog log) : IDisposable
 
     // ----- WinRT interop -----
 
-    [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IGraphicsCaptureItemInterop
-    {
-        IntPtr CreateForWindow([In] IntPtr window, [In] ref Guid iid);
-        IntPtr CreateForMonitor([In] IntPtr monitor, [In] ref Guid iid);
-    }
-
-    [ComImport, Guid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDirect3DDxgiInterfaceAccess
-    {
-        IntPtr GetInterface([In] ref Guid iid);
-    }
-
     [DllImport("d3d11.dll", ExactSpelling = true)]
     private static extern int CreateDirect3D11DeviceFromDXGIDevice(IntPtr dxgiDevice, out IntPtr graphicsDevice);
 
@@ -593,7 +584,16 @@ public sealed class ScreenCapture(ILog log) : IDisposable
 
     /// <summary>The GraphicsCaptureItem factory's interop interface, fetched once so each snip does not create a COM
     /// wrapper that only a finalizer releases.</summary>
-    private static readonly Lazy<IGraphicsCaptureItemInterop> ItemFactory = new(() => GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>());
+    private static readonly Lazy<IntPtr> ItemFactory = new(ItemFactoryInterop);
+
+    /// <summary>The GraphicsCaptureItem activation factory's IGraphicsCaptureItemInterop, held for the life of the
+    /// process.</summary>
+    private static unsafe IntPtr ItemFactoryInterop()
+    {
+        IObjectReference factory = ActivationFactory.Get("Windows.Graphics.Capture.GraphicsCaptureItem");
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(factory.ThisPtr, IGraphicsCaptureItemInterop.IID_Guid, out IntPtr interop));
+        return interop;
+    }
 
     /// <summary>
     /// A monitor's capture item, kept across snips and released with the device or on a display change, because an item
@@ -716,11 +716,15 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         }
     }
 
-    private static GraphicsCaptureItem CreateItem(IntPtr handle, bool forWindow = false)
+    private static unsafe GraphicsCaptureItem CreateItem(IntPtr handle, bool forWindow = false)
     {
-        IntPtr p = forWindow ? ItemFactory.Value.CreateForWindow(handle, ref _itemIid) : ItemFactory.Value.CreateForMonitor(handle, ref _itemIid);
-        try { return GraphicsCaptureItem.FromAbi(p); }
-        finally { Marshal.Release(p); }
+        var interop = (IGraphicsCaptureItemInterop*)ItemFactory.Value;
+        Guid iid = _itemIid;
+        void* p;
+        if (forWindow) interop->CreateForWindow((HWND)handle, &iid, &p);
+        else interop->CreateForMonitor((HMONITOR)handle, &iid, &p);
+        try { return GraphicsCaptureItem.FromAbi((IntPtr)p); }
+        finally { Marshal.Release((IntPtr)p); }
     }
 
     private static IDirect3DDevice WinRtDevice(ID3D11Device device)
@@ -731,14 +735,18 @@ public sealed class ScreenCapture(ILog log) : IDisposable
         finally { Marshal.Release(p); }
     }
 
-    private static ID3D11Texture2D TextureOf(IDirect3DSurface surface)
+    private static unsafe ID3D11Texture2D TextureOf(IDirect3DSurface surface)
     {
-        var access = WinRT.CastExtensions.As<IDirect3DDxgiInterfaceAccess>(surface);
+        IntPtr abi = ((IWinRTObject)surface).NativeObject.ThisPtr;
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(abi, DxgiInterfaceAccess.IID_Guid, out IntPtr p));
+        var access = (DxgiInterfaceAccess*)p;
         try
         {
             Guid iid = typeof(ID3D11Texture2D).GUID;
-            return new ID3D11Texture2D(access.GetInterface(ref iid));
+            void* texture;
+            access->GetInterface(&iid, &texture);
+            return new ID3D11Texture2D((IntPtr)texture);
         }
-        finally { Marshal.ReleaseComObject(access); }
+        finally { ComPtr.Release(ref access); }
     }
 }

@@ -13,9 +13,7 @@ public static class JxrEncoder
     public static void Save(HalfImage img, bool lossless, float quality, string path) =>
         WicEncode.ToFile(path, Wic.ContainerWmp, Wic.Pf64bppRgbaHalf, img.Width, img.Height, img.Width * 8, img.Data, Options(lossless, quality));
 
-    private static Action<IPropertyBag2> Options(bool lossless, float quality) => bag =>
-    {
-        Wic.SetOption(bag, "Lossless", lossless);
-        if (!lossless) Wic.SetOption(bag, "ImageQuality", Math.Clamp(quality, 0.01f, 1f));
-    };
+    private static EncoderOption[] Options(bool lossless, float quality) => lossless
+        ? [new("Lossless", true)]
+        : [new("Lossless", false), new("ImageQuality", Math.Clamp(quality, 0.01f, 1f))];
 }

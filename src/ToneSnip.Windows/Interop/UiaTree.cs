@@ -17,7 +17,7 @@ namespace ToneSnip.Windows.Interop;
 /// <para>The first query makes the app build its accessibility tree, which a browser keeps up to date from then on
 /// at some cost to itself; so this is only asked of a window whose child windows offer no parts.</para>
 /// </summary>
-public static class UiaTree
+public static unsafe class UiaTree
 {
     public const uint CallTimeoutMs = 250;
     public const int BudgetMs = 400, MaxExpanded = 150, MaxDepth = 12, MaxChildren = 200;
@@ -31,44 +31,53 @@ public static class UiaTree
         var watch = Stopwatch.StartNew();
         int expanded = 0, seen = 0;
         string ended = "whole tree";
-        IUIAutomation2? uia = null;
+        IUIAutomation2* uia = null;
+        IUIAutomationCacheRequest* cache = null;
+        IUIAutomationCondition* view = null;
+        // Elements still to expand; pointers, which a generic collection cannot hold, carried as IntPtr. Each one queued
+        // holds a reference, released once it is expanded or skipped, and the finally releases any left.
+        var queue = new Queue<(IntPtr Element, int Depth)>();
         try
         {
-            uia = (IUIAutomation2)new CUIAutomation8();
-            uia.ConnectionTimeout = CallTimeoutMs;
-            uia.TransactionTimeout = CallTimeoutMs;
-            IUIAutomationCacheRequest cache = uia.CreateCacheRequest();
-            cache.AddProperty(UIA_PROPERTY_ID.UIA_BoundingRectanglePropertyId);
-            cache.AddProperty(UIA_PROPERTY_ID.UIA_ControlTypePropertyId);
-            cache.AddProperty(UIA_PROPERTY_ID.UIA_IsOffscreenPropertyId);
-            IUIAutomationCondition view = uia.ControlViewCondition;
+            CUIAutomation8.CreateInstance(out uia).ThrowOnFailure();
+            uia->ConnectionTimeout = CallTimeoutMs;
+            uia->TransactionTimeout = CallTimeoutMs;
+            cache = uia->CreateCacheRequest();
+            cache->AddProperty(UIA_PROPERTY_ID.UIA_BoundingRectanglePropertyId);
+            cache->AddProperty(UIA_PROPERTY_ID.UIA_ControlTypePropertyId);
+            cache->AddProperty(UIA_PROPERTY_ID.UIA_IsOffscreenPropertyId);
+            view = uia->ControlViewCondition;
 
-            var queue = new Queue<(IUIAutomationElement Element, int Depth)>();
-            queue.Enqueue((uia.ElementFromHandleBuildCache((HWND)hwnd, cache), 0));
+            queue.Enqueue(((IntPtr)uia->ElementFromHandleBuildCache((HWND)hwnd, cache), 0));
             while (queue.Count > 0)
             {
-                (IUIAutomationElement element, int depth) = queue.Dequeue();
-                if (expanded >= MaxExpanded) { ended = $"stopped at {MaxExpanded} elements read"; Marshal.ReleaseComObject(element); continue; }
-                if (watch.ElapsedMilliseconds >= BudgetMs) { ended = $"stopped at {BudgetMs} ms"; Marshal.ReleaseComObject(element); continue; }
+                (IntPtr next, int depth) = queue.Dequeue();
+                var element = (IUIAutomationElement*)next;
+                if (expanded >= MaxExpanded) { ended = $"stopped at {MaxExpanded} elements read"; ComPtr.Release(ref element); continue; }
+                if (watch.ElapsedMilliseconds >= BudgetMs) { ended = $"stopped at {BudgetMs} ms"; ComPtr.Release(ref element); continue; }
                 expanded++;
+                IUIAutomationElementArray* children = null;
                 try
                 {
-                    IUIAutomationElementArray? children = element.FindAllBuildCache(TreeScope.TreeScope_Children, view, cache);
-                    int count = children == null ? 0 : Math.Min(children.Length, MaxChildren);
+                    children = element->FindAllBuildCache(TreeScope.TreeScope_Children, view, cache);
+                    int count = children == null ? 0 : Math.Min(children->Length, MaxChildren);
                     for (int i = 0; i < count; i++)
                     {
-                        IUIAutomationElement child = children!.GetElement(i);
-                        seen++;
-                        RECT r = child.CachedBoundingRectangle;
-                        var e = new UiElement(IntRect.FromLtrb(r.left, r.top, r.right, r.bottom), (int)child.CachedControlType, child.CachedIsOffscreen);
-                        if (UiParts.IsPart(e, frame)) parts.Add(e.Bounds);
-                        if (depth + 1 < MaxDepth && UiParts.HasPartsInside(e, frame)) queue.Enqueue((child, depth + 1));
-                        else Marshal.ReleaseComObject(child);
+                        IUIAutomationElement* child = children->GetElement(i);
+                        bool queued = false;
+                        try
+                        {
+                            seen++;
+                            RECT r = child->CachedBoundingRectangle;
+                            var e = new UiElement(IntRect.FromLtrb(r.left, r.top, r.right, r.bottom), (int)child->CachedControlType, child->CachedIsOffscreen);
+                            if (UiParts.IsPart(e, frame)) parts.Add(e.Bounds);
+                            if (depth + 1 < MaxDepth && UiParts.HasPartsInside(e, frame)) { queue.Enqueue(((IntPtr)child, depth + 1)); queued = true; }
+                        }
+                        finally { if (!queued) ComPtr.Release(ref child); }
                     }
-                    if (children != null) Marshal.ReleaseComObject(children);
                 }
                 catch (COMException) { ended = "some elements did not answer"; }   // gone, or timed out: its siblings may still answer
-                finally { Marshal.ReleaseComObject(element); }
+                finally { ComPtr.Release(ref children); ComPtr.Release(ref element); }
             }
         }
         catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException or TimeoutException)
@@ -77,7 +86,10 @@ public static class UiaTree
         }
         finally
         {
-            if (uia != null) Marshal.FinalReleaseComObject(uia);
+            while (queue.Count > 0) { var left = (IUIAutomationElement*)queue.Dequeue().Element; ComPtr.Release(ref left); }
+            ComPtr.Release(ref view);
+            ComPtr.Release(ref cache);
+            ComPtr.Release(ref uia);
         }
         note = $"{parts.Count} parts from {seen} elements ({expanded} read) in {watch.ElapsedMilliseconds} ms, {ended}";
         return parts;
