@@ -138,12 +138,21 @@
     <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
   <!-- The MSIX of a Native AOT app: no .pdb (the AOT publish and the build output would each add tonesnip.pdb, which
-       the packaging refuses as a duplicate, APPX1101), and none of the build output's copy-local .NET runtime files
-       (the AOT exe does not load them; packaged, they were 190 MB). -->
+       the packaging refuses as a duplicate, APPX1101). -->
   <PropertyGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
     <DebugType>none</DebugType>
-    <IncludeCopyLocalFilesOutputGroup>false</IncludeCopyLocalFilesOutputGroup>
   </PropertyGroup>
+  <!-- The packaging also takes the build output's copy-local files: the .NET runtime and every managed assembly, which
+       the AOT exe never loads (packaged, they were 190 MB). They are removed from the package here, after the fact,
+       rather than with IncludeCopyLocalFilesOutputGroup=false: that also hides the Windows App SDK's and the Toolkit's
+       .pri files from the resources.pri merge, and every XAML window then fails to find its theme resources (1.0.12's
+       first MSIX). The .pri files stay; everything the AOT exe needs comes in through the publish output instead. -->
+  <Target Name="DropCopyLocalFilesFromPackage" AfterTargets="_ComputeAppxPackagePayload" Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <ItemGroup>
+      <AppxPackagePayload Remove="@(AppxPackagePayload)"
+                          Condition="('%(AppxPackagePayload.OutputGroup)' == 'CopyLocalFilesOutputGroup' and '%(Extension)' != '.pri') or '%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
   <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
     <AppxManifest Include="$(StampedAppxManifest)">
       <SubType>Designer</SubType>
@@ -153,6 +162,14 @@
          manifest names the unqualified file (assets\tiles\Square150x150Logo.png). -->
     <Content Include="../../assets/tiles/*.png" Link="assets\tiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- resources.pri must carry WinUI's own resources (merged in from the Windows App SDK's .pri files), or every XAML
+       window throws "Cannot locate resource from ms-appx:///Microsoft.UI.Xaml/Themes/themeresources.xaml". The 1.0.12
+       MSIX shipped like that, its merge starved of input; this fails the build instead. -->
+  <Target Name="AssertWinUIResourcesMerged" AfterTargets="_GenerateProjectPriFileCore" Condition="Exists('$(ProjectPriFullPath)')">
+    <Error Condition="!$([System.IO.File]::ReadAllText('$(ProjectPriFullPath)').Contains('themeresources.xbf'))"
+           Text="$(ProjectPriFullPath) does not contain WinUI's themeresources.xbf: the Windows App SDK's .pri files were not merged into it, and every XAML window would fail to load." />
+  </Target>
 
   <!-- <Version> above is the only version number: this copies packaging/Package.appxmanifest into obj/ and sets
        Identity/@Version to $(Version).0, so $(Version) must stay three-part. -->
