@@ -20,7 +20,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/icon.ico</ApplicationIcon>
-    <Version>1.0.11</Version>
+    <Version>1.0.12</Version>
     <!-- Text input asks for the current input language; invariant globalization (set repo-wide) makes that throw. -->
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Native AOT: machine code compiled at publish, so neither the exe nor the MSIX needs .NET installed. The exe
