@@ -38,7 +38,7 @@ namespace ToneSnip.App.Viewer;
 /// </para>
 /// </remarks>
 [SuppressMessage("Design", "CA1001", Justification = "A XAML control is not disposed; Release, called when the editor closes, disposes its Win2D resources.")]
-public sealed class EditorSurface : UserControl
+public sealed partial class EditorSurface : UserControl
 {
     /// <summary>A paint over this many milliseconds is worth a log line; under it the log stays quiet.</summary>
     private const int PaintBudgetMs = 4;

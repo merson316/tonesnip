@@ -457,12 +457,13 @@
                       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <TextBlock x:Name="SaveFolderText" Style="{StaticResource Caption}" MaxWidth="286" VerticalAlignment="Center"
                                  MaxLines="1" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"
-                                 AutomationProperties.AutomationId="Settings_SaveFolder">
-                        <!-- {Binding}, not x:Bind: a compiled binding in a ToolTip in a Window's XAML keeps the window
-                             alive after Close (microsoft-ui-xaml #7282). -->
+                                 AutomationProperties.AutomationId="Settings_SaveFolder"
+                                 IsTextTrimmedChanged="OnSaveFolderTrimmedChanged">
+                        <!-- The full path when the row cuts it short. Filled from code, not bound: a compiled binding in a
+                             ToolTip in a Window's XAML keeps the window alive after Close (microsoft-ui-xaml #7282),
+                             and a {Binding} is not trimming-safe in the Native AOT build (WMC1510). -->
                         <ToolTipService.ToolTip>
-                          <ToolTip Content="{Binding Text, ElementName=SaveFolderText}"
-                                   IsEnabled="{Binding IsTextTrimmed, ElementName=SaveFolderText, Mode=OneWay}"/>
+                          <ToolTip x:Name="SaveFolderTip" IsEnabled="False"/>
                         </ToolTipService.ToolTip>
                       </TextBlock>
                       <!-- A stock Button, deliberately unstyled so it keeps the Windows chip look. FontIcon does not

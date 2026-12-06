@@ -19,7 +19,7 @@ namespace ToneSnip.App.Settings;
 /// a caret, IME and context menu and fight the hook. Keys are drawn as chips.
 /// </para>
 /// </summary>
-public sealed class HotkeyBox : Control
+public sealed partial class HotkeyBox : Control
 {
     /// <summary>Shown as the tooltip and also exposed as UIA help text, since a tooltip only reaches pointer users.</summary>
     private const string Instruction = "Click, press the combination, release. Esc cancels, Backspace clears.";
@@ -85,7 +85,7 @@ public sealed class HotkeyBox : Control
     /// <summary>Exposes the chord through a read-only Value pattern and lets recording prompts be announced.</summary>
     protected override AutomationPeer OnCreateAutomationPeer() => new HotkeyBoxAutomationPeer(this);
 
-    private sealed class HotkeyBoxAutomationPeer : FrameworkElementAutomationPeer, IValueProvider
+    private sealed partial class HotkeyBoxAutomationPeer : FrameworkElementAutomationPeer, IValueProvider
     {
         private readonly HotkeyBox _owner;
 

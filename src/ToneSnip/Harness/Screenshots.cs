@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ToneSnip.App.Capture;
 using ToneSnip.App.Interop;
 using ToneSnip.App.Theme;
@@ -53,7 +54,10 @@ internal static partial class Screenshots
     private static List<Core.Output.HistoryEntry> _seededRows = new();
 
     private static readonly List<Shot> Index = new();
-    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+    /// <summary>index.json, by a generated serializer (reflection-based JSON is unavailable under Native AOT).</summary>
+    [JsonSourceGenerationOptions(WriteIndented = true)]
+    [JsonSerializable(typeof(List<Shot>))]
+    private sealed partial class ShotsJson : JsonSerializerContext;
     private static int _failures;
     private static IntRect _primary, _work;
     private static double _scale = 1.0;
@@ -109,7 +113,7 @@ internal static partial class Screenshots
             // each palette.
             await Section("both", "tray", () => { CaptureTrayGlyphs(dir); CaptureTrayMenu(dir); return Task.CompletedTask; });
 
-            File.WriteAllText(Path.Combine(dir, "index.json"), JsonSerializer.Serialize(Index, IndentedJson));
+            File.WriteAllText(Path.Combine(dir, "index.json"), JsonSerializer.Serialize(Index, ShotsJson.Default.ListShot));
             app.Log.Info($"screenshots: {Index.Count} files written, {_failures} failed");
         }
         catch (Exception ex)

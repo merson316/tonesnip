@@ -312,6 +312,10 @@ public partial class SettingsWindow : Window
             ? "Leave blank to use the monitor's reported values." : string.Join(" · ", overrides);
     }
 
+    /// <summary>The save folder's tooltip shows the full path, and only when the row has cut it short.</summary>
+    private void OnSaveFolderTrimmedChanged(TextBlock sender, IsTextTrimmedChangedEventArgs args)
+        => SaveFolderTip.IsEnabled = sender.IsTextTrimmed;
+
     private void UpdateOutputLabels()
     {
         JpegQualityText.Text = ((int)JpegQuality.Value).ToString(CultureInfo.CurrentCulture);
@@ -323,6 +327,7 @@ public partial class SettingsWindow : Window
             DispatcherQueue.TryEnqueue(() => { if (!_closed) PlaceFormat(TagOf(Format, App.Current.Settings.Format) == "jpeg"); });
         SaveFolderText.Text = string.IsNullOrWhiteSpace(_saveFolder)
             ? Path.Combine(AppPaths.Pictures, SnipSettings.DefaultSaveFolderName) : _saveFolder.Trim();
+        SaveFolderTip.Content = SaveFolderText.Text;
         // The row, not its expander: the switch that controls it is in the expander's header.
         SaveFolderRow.IsEnabled = AutoSave.IsOn;
 
