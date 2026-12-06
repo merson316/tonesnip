@@ -2007,13 +2007,19 @@ if (Should-Run 'countdown') {
         # live region has a property change to raise.
         $n0 = Get-Prop $id 'Countdown_Digit' 'Name'
         Shot $id 'countdown'
+        # Polled rather than read once after a fixed wait: the hold cycles 3-2-1, one digit a second, so a single read
+        # taken about three seconds after the first (the wait plus the screenshot above) lands on the same digit.
         Test-UI "countdown: the name follows the value (the live region has something to announce)" {
-            Start-Sleep -Seconds 2
-            $n1 = Get-Prop $id 'Countdown_Digit' 'Name'
-            Write-Host "        Name '$n0' -> '$n1'" -ForegroundColor DarkGray
+            $n1 = $n0
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            while ($n1 -eq $n0 -and $sw.ElapsedMilliseconds -lt 2500) {
+                Start-Sleep -Milliseconds 250
+                $n1 = Get-Prop $id 'Countdown_Digit' 'Name'
+            }
+            Write-Host "        Name '$n0' -> '$n1' after $($sw.ElapsedMilliseconds) ms" -ForegroundColor DarkGray
             if (-not $n1) { throw "Countdown_Digit has no Name" }
             if ($n1 -notmatch 'second') { throw "the name is '$n1', not a spoken 'N seconds'" }
-            if ($n1 -eq $n0) { throw "the name did not change from '$n0' in two seconds" }
+            if ($n1 -eq $n0) { throw "the name did not change from '$n0' in 2.5 seconds" }
         }
         # No Test-A11y: the pill has no interactive control, so `inspect --interactive` returns nothing.
         # The audit's checks are applied to the one element directly.
