@@ -1,10 +1,11 @@
 namespace ToneSnip.Core.Startup;
 
 /// <summary>
-/// Which of the single-file host's extraction folders a starting tonesnip.exe may delete.
-/// <para>The Windows App SDK needs the single-file exe to extract all of itself (IncludeAllContentForSelfExtract), and
-/// the .NET host extracts into %TEMP%\.net\&lt;exe name&gt;\&lt;bundle hash&gt;\, one folder per build, and never deletes
-/// one. Every upgrade therefore left the previous build's 100+ MB behind.</para>
+/// Which of the earlier builds' extraction folders a starting tonesnip.exe may delete.
+/// <para>The Windows App SDK needs its files on disk, so the single exe unpacks them into
+/// %TEMP%\.net\&lt;exe name&gt;\&lt;hash&gt;\, one folder per build, and nothing else deletes one (the .NET single-file
+/// host, which builds up to 1.0.11 used, made the same folders). Every upgrade would leave the previous build's 60 MB
+/// or more behind.</para>
 /// <para>Only the folders beside this process's own are candidates, and only once they have gone untouched for
 /// <see cref="MinimumAge"/>: a folder that new is either being extracted by another build starting at this moment or
 /// belongs to one that has only just run.</para>
@@ -16,11 +17,12 @@ public static class ExtractionSweep
 
     /// <summary>
     /// The folder that holds every build's extraction folder for this exe name, or null when
-    /// <paramref name="baseDirectory"/> is not a default single-file extraction folder (a folder publish, the MSIX, a
-    /// debugger, or DOTNET_BUNDLE_EXTRACT_BASE_DIR pointing somewhere else), in which case nothing is swept.
+    /// <paramref name="baseDirectory"/> is not an extraction folder (a folder publish, the MSIX, a debugger), in which
+    /// case nothing is swept.
     /// </summary>
-    /// <param name="baseDirectory">AppContext.BaseDirectory, which for an extracted single-file app is its hash folder.</param>
-    /// <param name="exeName">The running exe's file name without ".exe"; the host names the middle folder after it.</param>
+    /// <param name="baseDirectory">The folder the app's Windows App SDK files are in, which for the single exe is its
+    /// hash folder.</param>
+    /// <param name="exeName">The running exe's file name without ".exe"; the middle folder is named after it.</param>
     public static string? BundleRoot(string baseDirectory, string exeName)
     {
         if (string.IsNullOrWhiteSpace(baseDirectory) || string.IsNullOrWhiteSpace(exeName)) return null;

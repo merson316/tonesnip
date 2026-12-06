@@ -114,8 +114,8 @@ that matches yours.</sub>
 ## Requirements
 
 - Windows 11. ToneSnip turns off the yellow capture border, which Windows 10 does not allow.
-- For `tonesnip.exe` only: the [.NET 11 Runtime](https://dotnet.microsoft.com/download/dotnet/11.0). The MSIX
-  is self-contained.
+
+Nothing else: both the exe and the MSIX are self-contained, and neither needs .NET installed.
 
 ## Install
 
@@ -138,8 +138,8 @@ signed with it; remove it with `certutil -delstore TrustedPeople merson316`.
 
 ### Single exe
 
-Put `tonesnip.exe` somewhere permanent and run it. It carries the Windows App SDK, so only the .NET 11 Runtime
-is needed.
+Put `tonesnip.exe` somewhere permanent and run it. It carries everything it needs; on its first start it unpacks the
+Windows App SDK into `%TEMP%\.net\tonesnip`, and it clears out what earlier versions left there.
 
 Either way, a tray icon appears. To start with Windows, turn on **Start with Windows** in Settings > General.
 
@@ -266,8 +266,9 @@ hotkey / tray / --snip ──▶ tonesnip.exe
 ## Building
 
 `ToneSnip.Core`, `ToneSnip.Windows` and the tests build with any .NET 11 SDK, Linux and WSL included. The app itself
-needs the Windows .NET 11 SDK for its WinUI tooling, and `ToneSnip.Windows.Tests` runs only on Windows: it checks the
-GPU tonemap against the CPU one on WARP, the software graphics device, so it needs no graphics card.
+needs the Windows .NET 11 SDK for its WinUI tooling, and Visual Studio or its Build Tools with the C++ desktop workload
+for the Native AOT link step. `ToneSnip.Windows.Tests` runs only on Windows: it checks the GPU tonemap against the CPU
+one on WARP, the software graphics device, so it needs no graphics card.
 
 ```
 dotnet test tests/ToneSnip.Core.Tests
@@ -278,7 +279,7 @@ tools/publish.sh [exe|debug|msix|test]                # from WSL, through the Wi
 
 `tools/publish.sh` runs both test projects, then builds into `dist/`:
 
-- `exe` (the default): the single-file production `tonesnip.exe`. On WSL it is also installed to
+- `exe` (the default): the production `tonesnip.exe`, Native AOT in one file. On WSL it is also installed to
   `%USERPROFILE%\Tools\tonesnip` and started; set `TONESNIP_NO_INSTALL=1` to only build.
 - `msix`: `tonesnip-x64.msix`, signed when `TONESNIP_PFX` and `TONESNIP_PFX_PASSWORD` are set, unsigned otherwise.
 - `test`: nothing; only the tests run.

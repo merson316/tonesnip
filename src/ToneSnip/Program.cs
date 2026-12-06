@@ -33,6 +33,8 @@ internal static class Program
     {
         // Touch the stopwatch first: the class is beforefieldinit, so the static would otherwise start lazily.
         _ = Started.ElapsedMilliseconds;
+        // Before anything else: the Windows App SDK's files may first have to be unpacked from this exe.
+        WindowsAppSdkLoader.Load();
         // Heads every new log file, so a rolled log still names the build and process that wrote it.
         Core.Diagnostics.FileLog.Header = $"ToneSnip {typeof(Program).Assembly.GetName().Version}, pid {Environment.ProcessId}";
 

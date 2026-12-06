@@ -56,15 +56,14 @@ jobs:
           Write-Host "analyzer: the publishes in this job therefore prove 0 MSBuild warnings and nothing about the WUI rules."
           Write-Host "analyzer: for that claim, run tools/publish.sh on a machine that has the plugin, or set WinUIAnalyzerDir."
 
-      # .NET framework-dependent (the .NET 11 Runtime is a prerequisite), but the Windows App SDK must be
-      # self-contained: single-file with a framework-dependent Windows App SDK is unsupported and every XAML window
-      # throws XamlParseException. ToneSnip.csproj refuses that combination.
+      # Native AOT, with the Windows App SDK packed into the exe: ToneSnip.csproj makes both the default. The link
+      # step needs the MSVC tools, which the runner's Visual Studio has.
       - name: Publish the production exe
-        run: dotnet publish src/ToneSnip -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:WindowsAppSDKSelfContained=true -o dist/tonesnip
+        run: dotnet publish src/ToneSnip -c Release -r win-x64 -o dist/tonesnip
 
       - name: Smoke-test the production exe
         # `--help` is answered in Program.Main before the log and the single-instance mutex, so it starts no tray
-        # instance and writes nothing, but proves the host, the runtime and the assembly load. It creates no window,
+        # instance, but proves the exe starts, unpacks the Windows App SDK it carries and loads it. It creates no window,
         # so it is not a XAML check.
         #
         # The exe is a GUI-subsystem binary: PowerShell neither waits for it nor sets $LASTEXITCODE when it is run as
@@ -79,10 +78,10 @@ jobs:
       - name: Self-test
         # --selftest exists only in the debug build (-p:ToneSnipHarness=true, tonesnip-debug.exe), so this publishes
         # the same commit with the harness compiled in. Every other flag is the production exe's, so the self-test
-        # runs on the host, runtime and ReadyToRun code that ship, not on a self-contained copy of .NET.
+        # runs Native AOT code built as the shipping exe is.
         shell: pwsh
         run: |
-          dotnet publish src/ToneSnip -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:WindowsAppSDKSelfContained=true -p:ToneSnipHarness=true -o dist/selftest
+          dotnet publish src/ToneSnip -c Release -r win-x64 -p:ToneSnipHarness=true -o dist/selftest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Start-Process -Wait -PassThru for the real exit code of a GUI-subsystem exe (see the smoke test).
           $p = Start-Process dist\selftest\tonesnip-debug.exe -ArgumentList '--selftest','--no-capture' -Wait -PassThru -NoNewWindow -RedirectStandardOutput selftest.log

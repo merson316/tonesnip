@@ -23,7 +23,10 @@
     <Version>1.0.11</Version>
     <!-- Text input asks for the current input language; invariant globalization (set repo-wide) makes that throw. -->
     <InvariantGlobalization>false</InvariantGlobalization>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- Native AOT: machine code compiled at publish, so neither the exe nor the MSIX needs .NET installed. The exe
+         carries the Windows App SDK inside itself (ToneSnipSingleExe, below); the MSIX carries it as files. -->
+    <PublishAot>true</PublishAot>
+    <ToneSnipSingleExe Condition="'$(ToneSnipSingleExe)' == '' and '$(WindowsPackageType)' != 'MSIX'">true</ToneSnipSingleExe>
     <!-- Stated explicitly although these are the defaults: a mostly idle tray app wants workstation GC, and RetainVM
          off lets the large frame buffers from a snip be returned to the OS afterwards. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -34,10 +37,17 @@
          with the default a renamed exe (such as "tonesnip (1).exe") finds neither and every XAML window throws
          XamlParseException from LoadComponent. -->
     <ProjectPriFileName>resources.pri</ProjectPriFileName>
-    <!-- NETSDK1244 (new in the .NET 11 SDK) asks for IncludeAllContentForSelfExtract to be removed. The Windows App
-         SDK's SingleFile.targets sets it and fails the publish without it, since its DLL redirection needs the files
-         on disk, so the advice cannot be followed here. -->
-    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
+    <!-- The SDK's module initializer would load Microsoft.WindowsAppRuntime.dll before Main, before a Native AOT single
+         exe has unpacked it; WindowsAppSdkLoader does the same work as Main's first step instead. -->
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <!-- Compiled for size: 2.5 MB less of the exe's uncompressed code, and no difference in the self-test's timings
+         (capture, encode, GPU tonemap, annotation) in an alternating comparison; the heavy work is on the GPU and in
+         native code either way. -->
+    <OptimizationPreference>Size</OptimizationPreference>
+    <!-- IL2104 is the one-line summary for a referenced assembly with trim warnings. The only one is SharpGen.Runtime
+         (under Vortice): TypeDataStorage's reflection over a C# class that implements a COM callback interface, and
+         ToneSnip implements none, so that code never runs. -p:TrimmerSingleWarn=false lists the warnings behind it. -->
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <!-- The harness is removed from production builds by directory: everything under Harness/ is compiled out, so the
@@ -61,14 +71,10 @@
     <Error Condition="'@(HarnessStillCompiled)' != ''"
            Text="Harness code is in the production compilation: @(HarnessStillCompiled->'%(Identity)', ', '). Harness sources belong under src/ToneSnip/Harness/, which is removed when ToneSnipHarness is off; nothing else in this project may have 'Harness' in its path." />
   </Target>
-  <!-- PublishSingleFile=true with a framework-dependent Windows App SDK publishes without error, then every window
-       throws XamlParseException from LoadComponent. The SDK's SingleFile.targets also warns that single-file is
-       supported only for SDK-self-contained apps; the root cause is not established. Enforced here rather than in
-       tools/publish.sh so a direct `dotnet publish` (as in CI) is covered too. The MSIX build sets
-       PublishSingleFile=false below. -->
-  <Target Name="AssertSingleFileIsWindowsAppSdkSelfContained" BeforeTargets="PrepareForBuild"
-          Condition="'$(PublishSingleFile)' == 'true' and '$(WindowsAppSDKSelfContained)' != 'true'">
-    <Error Text="PublishSingleFile=true needs WindowsAppSDKSelfContained=true: without it the app publishes but every window throws XamlParseException when it loads. Add -p:WindowsAppSDKSelfContained=true, or drop -p:PublishSingleFile=true and publish a folder." />
+  <!-- The .NET single-file host does not exist under Native AOT; the exe's own packing (PackSingleExe, below) replaces
+       it. Refused here as well as in tools/publish.sh so a direct `dotnet publish` (as in CI) is covered too. -->
+  <Target Name="AssertNoSingleFileHost" BeforeTargets="PrepareForBuild" Condition="'$(PublishSingleFile)' == 'true'">
+    <Error Text="PublishSingleFile=true is the .NET single-file host, which a Native AOT build does not use: tonesnip.exe is already one file (ToneSnipSingleExe). Drop -p:PublishSingleFile=true." />
   </Target>
 
   <ItemGroup>
@@ -131,10 +137,14 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
+  <!-- The MSIX of a Native AOT app: no .pdb (the AOT publish and the build output would each add tonesnip.pdb, which
+       the packaging refuses as a duplicate, APPX1101), and none of the build output's copy-local .NET runtime files
+       (the AOT exe does not load them; packaged, they were 190 MB). -->
+  <PropertyGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <DebugType>none</DebugType>
+    <IncludeCopyLocalFilesOutputGroup>false</IncludeCopyLocalFilesOutputGroup>
+  </PropertyGroup>
   <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
-    <!-- Left as IL, as the exe ships it: precompiled, the Windows SDK projection is 57 MB against 26 MB, for the few
-         namespaces the app calls (about 9 MB of the download, 31 MB installed). -->
-    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
     <AppxManifest Include="$(StampedAppxManifest)">
       <SubType>Designer</SubType>
     </AppxManifest>
@@ -144,30 +154,111 @@
     <Content Include="../../assets/tiles/*.png" Link="assets\tiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- What a self-contained .NET adds that this app never loads: the native symbol reader for debuggers, the two
-       alternative garbage collectors (loaded only when DOTNET_GCName names one), and a second copy of the data access
-       library under its versioned name. mscordaccore.dll, mscordbi.dll and createdump.exe stay, for crash dumps. -->
-  <!-- Removed where the runtime pack's files are resolved, so neither the build output, the publish folder nor the
-       MSIX (whose layout is made from the build output) carries them. -->
-  <Target Name="DropUnusedRuntimeFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(SelfContained)' == 'true'">
-    <ItemGroup>
-      <RuntimePackAsset Remove="@(RuntimePackAsset)"
-                        Condition="'%(Filename)%(Extension)' == 'Microsoft.DiaSymReader.Native.amd64.dll' or '%(Filename)%(Extension)' == 'clrgc.dll' or '%(Filename)%(Extension)' == 'clrgcexp.dll' or $([System.String]::Copy('%(Filename)').StartsWith('mscordaccore_'))" />
-    </ItemGroup>
-  </Target>
-  <!-- The MSIX tooling gathers its payload from its own list of the runtime's files, so they are taken out of that too. -->
-  <Target Name="DropUnusedRuntimeFilesFromPackage" AfterTargets="_ComputeAppxPackagePayload" Condition="'$(WindowsPackageType)' == 'MSIX'">
-    <ItemGroup>
-      <AppxPackagePayload Remove="@(AppxPackagePayload)"
-                          Condition="'%(Filename)%(Extension)' == 'Microsoft.DiaSymReader.Native.amd64.dll' or '%(Filename)%(Extension)' == 'clrgc.dll' or '%(Filename)%(Extension)' == 'clrgcexp.dll' or $([System.String]::Copy('%(Filename)').StartsWith('mscordaccore_'))" />
-    </ItemGroup>
-  </Target>
-
   <!-- <Version> above is the only version number: this copies packaging/Package.appxmanifest into obj/ and sets
        Identity/@Version to $(Version).0, so $(Version) must stay three-part. -->
   <Target Name="StampAppxManifestVersion" BeforeTargets="PrepareForBuild" Condition="'$(WindowsPackageType)' == 'MSIX'">
     <Copy SourceFiles="$(MSBuildProjectDirectory)/../../packaging/Package.appxmanifest" DestinationFiles="$(StampedAppxManifest)" />
     <XmlPoke XmlInputPath="$(StampedAppxManifest)" Query="/d:Package/d:Identity/@Version" Value="$(Version).0"
              Namespaces="&lt;Namespace Prefix='d' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;" />
+  </Target>
+
+  <!-- The single exe (ToneSnipSingleExe, on for every publish but the MSIX): after the publish, every file beside the exe
+       (the Windows App SDK's DLLs, resources.pri, Win2D) is appended to it as one Brotli stream and deleted, leaving
+       tonesnip.exe alone in the publish folder. SingleExePayload documents the layout and unpacks it on start.
+       Brotli at quality 11 is a third smaller than Deflate (15 MB against 22 MB for 59 MB of files) and unpacks as fast,
+       but takes about a minute and a half to pack, so the packed stream is kept under a hash of the files in .cache/ at
+       the repository root (not obj/, which tools/publish.sh deletes before each build) and reused until they change: a
+       Windows App SDK or Win2D update. -->
+  <UsingTask TaskName="PackSingleExe" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <RootDir ParameterType="System.String" Required="true" />
+      <ExePath ParameterType="System.String" Required="true" />
+      <CacheDir ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string root = Path.GetFullPath(RootDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        string exe = Path.GetFullPath(ExePath);
+        using (var check = File.OpenRead(exe))
+        {
+            var tail = new byte[32];
+            check.Seek(-32, SeekOrigin.End);
+            check.Read(tail, 0, 32);
+            if (Encoding.ASCII.GetString(tail, 0, 8) == "TSPAYLD1") { Log.LogError($"{exe} already carries a payload; publish into an empty folder"); return false; }
+        }
+        string[] files = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .Where(f => !string.Equals(f, exe, StringComparison.OrdinalIgnoreCase) && !f.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f, StringComparer.Ordinal).ToArray();
+        var index = new MemoryStream();
+        using (var w = new BinaryWriter(index, Encoding.UTF8, true))
+        {
+            w.Write(files.Length);
+            foreach (string f in files) { w.Write(f.Substring(root.Length).Replace('/', '\\')); w.Write(new FileInfo(f).Length); }
+        }
+        // The id names the unpack folder and the cache entry: a hash of the index and the files' bytes, before compression.
+        var raw = new MemoryStream();
+        foreach (string f in files) using (var s = File.OpenRead(f)) s.CopyTo(raw);
+        byte[] id;
+        using (var sha = SHA256.Create())
+        {
+            sha.TransformBlock(index.GetBuffer(), 0, (int)index.Length, null, 0);
+            sha.TransformFinalBlock(raw.GetBuffer(), 0, (int)raw.Length);
+            id = sha.Hash.Take(8).ToArray();
+        }
+        Directory.CreateDirectory(CacheDir);
+        string cache = Path.Combine(CacheDir, "single-exe-" + BitConverter.ToString(id).Replace("-", "").ToLowerInvariant() + ".br");
+        bool cached = File.Exists(cache);
+        // Several entries are kept, since tonesnip.exe and tonesnip-debug.exe carry different resources.pri; one is
+        // dropped after 30 days unused (a hit touches it).
+        if (cached) File.SetLastWriteTimeUtc(cache, DateTime.UtcNow);
+        foreach (string old in Directory.GetFiles(CacheDir, "single-exe-*"))
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(30)) File.Delete(old);
+        if (!cached)
+        {
+            // This task is compiled against netstandard, which has no BrotliStream; the .NET MSBuild runs on has it.
+            // CompressionLevel 3 is SmallestSize: quality 11, window 22.
+            Type brotli = Type.GetType("System.IO.Compression.BrotliStream, System.IO.Compression.Brotli", throwOnError: false);
+            if (brotli == null) { Log.LogError("single exe: BrotliStream is not available; publish with the dotnet CLI, not .NET Framework MSBuild"); return false; }
+            string partial = cache + ".part";
+            using (var o = File.Create(partial))
+            using (var z = (Stream)Activator.CreateInstance(brotli, o, (CompressionLevel)3, false))
+                raw.WriteTo(z);
+            File.Move(partial, cache);
+        }
+        long before = new FileInfo(exe).Length;
+        using (var o = new FileStream(exe, FileMode.Append, FileAccess.Write))
+        {
+            long indexOffset = o.Position;
+            index.WriteTo(o);
+            long dataOffset = o.Position;
+            using (var c = File.OpenRead(cache)) c.CopyTo(o);
+            o.Write(Encoding.ASCII.GetBytes("TSPAYLD1"), 0, 8);
+            o.Write(BitConverter.GetBytes(indexOffset), 0, 8);
+            o.Write(BitConverter.GetBytes(dataOffset), 0, 8);
+            o.Write(id, 0, 8);
+        }
+        foreach (string f in files) File.Delete(f);
+        foreach (string d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+            if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
+        Log.LogMessage(MessageImportance.High, $"single exe: {files.Length} files ({raw.Length / 1048576.0:F1} MB) packed{(cached ? " from the cache" : "")} into {Path.GetFileName(exe)}: {before / 1048576.0:F1} MB -> {new FileInfo(exe).Length / 1048576.0:F1} MB");
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <!-- The exe's manifest names the Windows App SDK's DLLs for registration-free WinRT. For a single file the SDK writes
+       each as loadFrom="%MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY%<dll>", so activation finds the unpacked copy, but it
+       decides that from PublishSingleFile inside CreateWinRTRegistration; a Native AOT publish cannot set that property
+       (it is the .NET single-file host, see AssertNoSingleFileHost), so it is set for that one target only. -->
+  <Target Name="SingleExeManifestBegin" BeforeTargets="CreateWinRTRegistration" Condition="'$(ToneSnipSingleExe)' == 'true'">
+    <PropertyGroup><PublishSingleFile>true</PublishSingleFile></PropertyGroup>
+  </Target>
+  <Target Name="SingleExeManifestEnd" AfterTargets="CreateWinRTRegistration" Condition="'$(ToneSnipSingleExe)' == 'true'">
+    <PropertyGroup><PublishSingleFile>false</PublishSingleFile></PropertyGroup>
+  </Target>
+  <Target Name="PackSingleExe" AfterTargets="Publish" Condition="'$(ToneSnipSingleExe)' == 'true'">
+    <PackSingleExe RootDir="$(PublishDir)" ExePath="$(PublishDir)$(AssemblyName).exe" CacheDir="$(MSBuildThisFileDirectory)../../.cache/single-exe" />
   </Target>
 </Project>

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds ToneSnip from WSL into dist/ with the Windows .NET SDK:
-#   tools/publish.sh [exe]      tonesnip.exe, the production app (single file, .NET framework-dependent, Windows App
-#                               SDK self-contained) into dist/tonesnip/, then installs it to %USERPROFILE%\Tools\tonesnip\
-#                               and starts it
+#   tools/publish.sh [exe]      tonesnip.exe, the production app (Native AOT, the Windows App SDK packed inside, one
+#                               file that needs no .NET install) into dist/tonesnip/, then installs it to
+#                               %USERPROFILE%\Tools\tonesnip\ and starts it
 #   tools/publish.sh debug      tonesnip-debug.exe, the app with the harness compiled in (-p:ToneSnipHarness=true),
 #                               into dist/tonesnip-debug/; it has its own mutex, pipes and %LOCALAPPDATA% folder so it
 #                               can run beside the installed app. Never installed or started.
@@ -73,7 +73,8 @@ winpublish() { (cd "$SDK_DIR" && "$WINDOTNET" publish "$@") | tr -d '\r' | tee -
 report_analyzer() {
   local wui warn
   wui=$(grep -c -E ' warning WUI[0-9]{4}' "$BUILD_LOG" || true)
-  warn=$(grep -c -E ': warning ' "$BUILD_LOG" || true)
+  # Not ': warning ': the AOT compiler writes 'Trim analysis warning IL...', the XAML compiler 'XamlCompiler warning WMC...'.
+  warn=$(grep -c -E 'warning [A-Z]+[0-9]+:' "$BUILD_LOG" || true)
   echo "analyzer: $ANALYZER_STATE"
   case "$ANALYZER_STATE" in
     on*)
@@ -159,13 +160,11 @@ test_windows() {
   unmap_wsl_drive
 }
 
-build_exe() {  # the production exe: single file, .NET framework-dependent (needs the .NET 11 Runtime)
-  # WindowsAppSDKSelfContained=true is required: a single-file publish with a framework-dependent Windows App SDK is
-  # unsupported, and every XAML window throws XamlParseException. The csproj refuses that combination.
+build_exe() {  # the production exe: Native AOT, one file (ToneSnip.csproj makes both the default)
   rm -rf dist/tonesnip
   clean_obj
   map_wsl_drive
-  winpublish "$(winpath src/ToneSnip/ToneSnip.csproj)" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:WindowsAppSDKSelfContained=true -o "$(winpath dist/tonesnip)"
+  winpublish "$(winpath src/ToneSnip/ToneSnip.csproj)" -c Release -r win-x64 -o "$(winpath dist/tonesnip)"
   unmap_wsl_drive
   report_analyzer
 }
@@ -174,9 +173,10 @@ build_debug() {  # the harness build, as tonesnip-debug.exe
   rm -rf dist/tonesnip-debug
   clean_obj
   map_wsl_drive
-  # .NET self-contained. -p:ToneSnipHarness=true is a global property, so it also reaches ToneSnip.Core and
-  # ToneSnip.Windows, where the pipe names, the data folder and the log level are switched.
-  winpublish "$(winpath src/ToneSnip/ToneSnip.csproj)" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:WindowsAppSDKSelfContained=true -p:ToneSnipHarness=true -o "$(winpath dist/tonesnip-debug)"
+  # Built as the production exe is (Native AOT, one file), so the harness tests what ships. -p:ToneSnipHarness=true is
+  # a global property, so it also reaches ToneSnip.Core and ToneSnip.Windows, where the pipe names, the data folder
+  # and the log level are switched.
+  winpublish "$(winpath src/ToneSnip/ToneSnip.csproj)" -c Release -r win-x64 -p:ToneSnipHarness=true -o "$(winpath dist/tonesnip-debug)"
   unmap_wsl_drive
   report_analyzer
   echo "built: dist/tonesnip-debug/tonesnip-debug.exe ($(stat -c %s dist/tonesnip-debug/tonesnip-debug.exe) bytes)"
@@ -221,8 +221,8 @@ install_exe() {  # exe-name: report the size, then install into the Tools folder
   [ -n "$WINUSER" ] || { echo "no Windows profile; copy $exe wherever you like"; return; }
   local dir="/mnt/c/Users/$WINUSER/Tools/$name"
   (cd /mnt/c && /mnt/c/Windows/System32/taskkill.exe /IM "$name.exe" /F >/dev/null 2>&1 || true); sleep 1
-  # A single-file exe extracts its native payload to %TEMP%\.net\<name>\<hash>\ and nothing deletes it; each rebuild
-  # gets a new hash. Safe to remove now that the app is stopped.
+  # The exe unpacks the Windows App SDK to %TEMP%\.net\<name>\<hash>\ (SingleExePayload) and a new build gets a new
+  # hash; the app sweeps old ones itself, but this is the moment nothing is using them.
   rm -rf "/mnt/c/Users/$WINUSER/AppData/Local/Temp/.net/$name"
   # Replace the directory rather than copy into it: a WinUI exe started beside stale native DLLs can crash.
   # The ${1:?} guard above keeps an empty name from turning this into the whole Tools folder.
