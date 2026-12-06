@@ -2226,6 +2226,20 @@ if (Should-Run 'overlay-lasso') {
         $p = Start-Hold 'overlay-lasso' 90
         $id = $p.Id
         Start-Sleep -Milliseconds 800
+        # The bar must be always-on-top: the snip screen is a topmost window over the whole monitor, and a bar without
+        # the style sits behind it, out of sight. The first 1.0.12 build shipped like that (under Native AOT the
+        # presenter type test that made popups topmost was false), and no other check here noticed.
+        Test-UI "overlay-lasso: the bar is always on top, over the snip screen" {
+            $overlay = Get-MainHwnd $id
+            $bars = @(@(Get-Json @('list-windows', '-a', "$id", '--json')) |
+                      Where-Object { [long]$_.hwnd -ne $overlay -and $_.title -ne 'PopupHost' -and $_.width -gt 1 })
+            if ($bars.Count -eq 0) { throw "no window besides the snip screen" }
+            foreach ($b in $bars) {
+                $ex = [TS.Win]::GetWindowLongPtr([IntPtr][long]$b.hwnd, -20).ToInt64()
+                if (($ex -band 0x8) -eq 0) { throw "window $($b.hwnd) '$($b.title)' is not always-on-top (ex style 0x$($ex.ToString('X')))" }
+            }
+            Write-Host "        $($bars.Count) window(s) over the snip screen, all always-on-top" -ForegroundColor DarkGray
+        }
         Test-UI "overlay-lasso: F1 opens the keys band" {
             winapp ui send-keys 'f1' -a $id --via send-input | Out-Null
             winapp ui wait-for 'Overlay_KeysBand' -a $id -t 3000

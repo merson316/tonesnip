@@ -431,7 +431,7 @@ public partial class App : Application
     /// (<see cref="BringToFront"/>).</summary>
     private void Present(Window window, string what)
     {
-        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore();
+        if (Interop.Presenters.Overlapped(window.AppWindow) is { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore();
         window.Activate();
         BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(window), what);
     }

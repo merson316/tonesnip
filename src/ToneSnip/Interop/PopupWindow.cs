@@ -38,7 +38,7 @@ public class PopupWindow : Window
         _activate = activate;
         this.WhenClosed(() => { _closed = true; App.Current.Log.Debug($"popup closed: {GetType().Name}"); });
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        if (AppWindow.Presenter is OverlappedPresenter p)
+        if (Presenters.Overlapped(AppWindow) is { } p)
         {
             p.SetBorderAndTitleBar(false, false);
             p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = false;

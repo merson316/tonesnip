@@ -20,7 +20,7 @@ public static class WindowSizing
         AppWindow appWindow = window.AppWindow;
         double scale = Native.Scale(hwnd);
         appWindow.Resize(new SizeInt32((int)(size.Width * scale), (int)(size.Height * scale)));
-        if (appWindow.Presenter is not OverlappedPresenter presenter) return;
+        if (Presenters.Overlapped(appWindow) is not { } presenter) return;
         void KeepMinimum()
         {
             double s = Native.Scale(hwnd);
