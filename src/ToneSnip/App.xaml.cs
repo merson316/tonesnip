@@ -243,7 +243,11 @@ public partial class App : Application
                 Toasts.EnsureRegistered();
                 Log.Debug("launched from a toast notification");
                 // The click's arguments carry the snip's path; without one, open the newest snip.
-                if (activation.Data is AppNotificationActivatedEventArgs clicked && clicked.Arguments.ContainsKey("path")) Toasts.Activate(clicked.Arguments);
+                // Data is typed object, and under Native AOT it can come back as a plain WinRT object rather than the
+                // projected class (see Interop.Presenters), so the Kind above decides and the object is wrapped again.
+                AppNotificationActivatedEventArgs? clicked = activation.Data as AppNotificationActivatedEventArgs
+                    ?? (activation.Data is WinRT.IWinRTObject data ? AppNotificationActivatedEventArgs.FromAbi(data.NativeObject.ThisPtr) : null);
+                if (clicked != null && clicked.Arguments.ContainsKey("path")) Toasts.Activate(clicked.Arguments);
                 else OpenLastSnip();
             }
         }
