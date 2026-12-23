@@ -33,8 +33,9 @@ public sealed class OutputHandle
 
 public static class OutputEnumerator
 {
-    /// <summary>The monitors attached to the desktop, on every hardware adapter. Each adapter and output is released as
-    /// soon as it has been read, so nothing DXGI-side stays alive between display changes.</summary>
+    /// <summary>The monitors attached to the desktop, on every adapter. That includes software ones: without a
+    /// graphics card, as in a virtual machine, Windows puts a virtual monitor on one. Each adapter and output is released
+    /// as soon as it has been read, so nothing DXGI-side stays alive between display changes.</summary>
     public static List<OutputHandle> Enumerate(IReadOnlyDictionary<string, DisplayInfo> displays, Action<string> log)
     {
         var outputs = new List<OutputHandle>();
@@ -43,11 +44,6 @@ public static class OutputEnumerator
         {
             using IDXGIAdapter1 owned = adapter;   // released after each pass, whether it had outputs or not
             AdapterDescription1 ad = adapter.Description1;
-            if ((ad.Flags & AdapterFlags.Software) != 0)
-            {
-                log($"skipping software adapter {ad.Description}");
-                continue;
-            }
             for (uint o = 0; adapter.EnumOutputs(o, out IDXGIOutput output).Success; o++)
             {
                 OutputDescription1 d;
