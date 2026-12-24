@@ -89,6 +89,27 @@ public class HdrPngWriterTests
         return raw;
     }
 
+    [Fact]
+    public void Each_primary_is_written_in_bt2020_in_rgb_order()
+    {
+        // Grey looks the same with or without the conversion and in either channel order, so only colours show both.
+        var img = new HalfImage(3, 1);
+        for (int p = 0; p < 3; p++) { img.Data[p * 4 + p] = Transfer.FloatToHalf(12.5f); img.Data[p * 4 + 3] = Transfer.FloatToHalf(1f); }   // 1000 nits of red, green, blue
+        byte[] raw = Unfiltered(HdrPngWriter.Encode(img), 3, 1);
+        float[][] nits =
+        {
+            new[] { 627.4f, 69.1f, 16.4f },
+            new[] { 329.3f, 919.5f, 88.0f },
+            new[] { 43.3f, 11.4f, 895.6f },
+        };
+        for (int p = 0; p < 3; p++)
+            for (int c = 0; c < 3; c++)
+            {
+                float read = Transfer.PqDecode(BinaryPrimitives.ReadUInt16BigEndian(raw.AsSpan(p * 8 + c * 2)) / 65535f);
+                Assert.InRange(read, nits[p][c] * 0.99f, nits[p][c] * 1.01f);
+            }
+    }
+
     private static HalfImage Gradient(int w, int h)
     {
         var img = new HalfImage(w, h);
